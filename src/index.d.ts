@@ -108,6 +108,8 @@ export interface LayerOptions {
   lines?: boolean;
   /** planArt(plan, style.walls), if you have it already. */
   art?: PlanArt | null;
+  /** `{}`, kept for this map and passed each time: only what is near a change is worked out again. */
+  memory?: object | null;
 }
 export interface Layers {
   /** Masks, patterns and filters, for a <defs> in the same <svg>. */

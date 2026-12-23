@@ -9,7 +9,9 @@
 // map grows.
 
 import { UNIT, smoothPath } from './geometry.js';
-import { along, dist, edges, inside, isDoor, key, middle, onFloor, parseEdge, sides, stripWidth, waterAt, xy, area } from './plan.js';
+import { along, dist, edges, isDoor, key, middle, onFloor, parseEdge, sides, stripWidth, waterAt, xy, area, boxAround } from './plan.js';
+import { boxed, inOutline } from './boxes.js';
+import { recall } from './memory.js';
 import { floorBeside, onPiece, partEdges, shore } from './slants.js';
 
 const U = UNIT;
@@ -110,7 +112,8 @@ function runs(s) {
  * style's `walls`: `hand` draws walls and shores as a pen would, a little
  * off true, and `carved` and `printed` only the natural ones.
  */
-export function planArt(plan, walls = 'ruled') {
+export function planArt(given, walls = 'ruled') {
+  const plan = boxed(given);
   const hand = walls !== 'ruled';
   const seg = walls === 'hand' ? handSeg : straightSeg;
   let [rim, loose, bare, open] = ['', '', '', ''];
@@ -174,7 +177,7 @@ export function planArt(plan, walls = 'ruled') {
       // a slanted passage: each side reaches on until it meets it
       const [ax, ay] = [dx > 0 ? x + 1 : x, dy > 0 ? y + 1 : y];
       const far = [0.02, 0.98].map((t) => {
-        for (let d = 0.05; d < 1.3; d += 0.05) if (slanted.some((c) => inside(dx ? [ax + dx * d, y + t] : [x + t, ay + dy * d], c.points))) return d + 0.08;
+        for (let d = 0.05; d < 1.3; d += 0.05) if (slanted.some((c) => inOutline(dx ? [ax + dx * d, y + t] : [x + t, ay + dy * d], c))) return d + 0.08;
         return null;
       });
       if (far[0] && far[1] && Math.min(...far) < 0.6) {
@@ -231,7 +234,7 @@ export function scatter(x, y, salt = 0) {
 export function shores(plan) {
   const out = [];
   const torn = partEdges(plan);
-  const lone = (p) => !plan.caves.some((c) => c.what !== 'rock' && inside(p, c.points));
+  const lone = (p) => !plan.caves.some((c) => c.what !== 'rock' && inOutline(p, c));
   for (const edge of torn) for (const [from, to] of shore(plan, edge)) for (let i = 0; i < 4; i += 1) {
     const [way, x, y] = parseEdge(edge);
     const t = from + ((to - from) * (i + 0.5)) / 4;
@@ -249,13 +252,13 @@ export function shores(plan) {
     const [way, x, y] = parseEdge(edge);
     for (const t of [0.12, 0.37, 0.63, 0.88]) {
       const p = way === 'h' ? [x + t, y, true] : [x, y + t, true];
-      if (!plan.caves.some((c) => c.what !== 'rock' && inside(p, c.points))) out.push(p);
+      if (!plan.caves.some((c) => c.what !== 'rock' && inOutline(p, c))) out.push(p);
     }
   }
   for (const c of plan.caves) {
     const others = plan.caves.filter((o) => o !== c && o.what !== 'rock');
     for (const p of along(c.points, 0.25, true)) {
-      if (c.what !== 'rock' && (plan.floor.has(key(Math.floor(p[0]), Math.floor(p[1]))) || others.some((o) => inside(p, o.points)))) continue;
+      if (c.what !== 'rock' && (plan.floor.has(key(Math.floor(p[0]), Math.floor(p[1]))) || others.some((o) => inOutline(p, o)))) continue;
       if (!c.gaps.some((g) => dist(g, p) < 0.45)) out.push([...p, c.what === 'round' || c.what === 'passage']);
     }
   }
@@ -264,6 +267,7 @@ export function shores(plan) {
 
 const SPREAD = 0.72;                             // squares between bundles of strokes
 const BAND = 1.08;                               // squares the hatching reaches from a wall
+const R = BAND + 0.75;                           // and the stones past it
 
 const seedAt = (i, j) => { const next = scatter(i, j); return [(i + 0.5 + (next() - 0.5) * 0.8) * SPREAD, (j + 0.5 + (next() - 0.5) * 0.8) * SPREAD]; };
 const dot = ([x, y]) => `M${n1(x * U)} ${n1(y * U)}h0.1`;
@@ -272,57 +276,74 @@ const dot = ([x, y]) => `M${n1(x * U)} ${n1(y * U)}h0.1`;
  *  small: [path, width] each), stones}, SVG paths. Every bundle of strokes
  *  fills the ground nearer its own middle than any other's, so bundles meet
  *  at angles and never cross. */
-export function hatching(plan) {
-  const reach = new Map();
-  const R = BAND + 0.75;
-  for (const [px, py] of shores(plan)) {
+export function hatching(plan, { keep } = recall(null, plan)) {
+  const points = shores(plan);
+  if (!points.length) return { strokes: '', stones: '', shade: [['', 1.05 * U], ['', 0.27 * U], ['', 1.7]] };
+  // how far each bundle is from the nearest wall, squared, on a grid of them all
+  const [x0, y0, x1, y1] = boxAround(points);
+  const [i0, j0] = [Math.floor((x0 - R) / SPREAD), Math.floor((y0 - R) / SPREAD)];
+  const [cols, rows] = [Math.floor((x1 + R) / SPREAD) - i0 + 1, Math.floor((y1 + R) / SPREAD) - j0 + 1];
+  const far = new Float64Array(cols * rows).fill(Infinity);
+  const middles = [];
+  const reached = [];                            // in the order they are met, so they are drawn in it
+  for (const [px, py] of points) {
     for (let i = Math.floor((px - R) / SPREAD); i <= (px + R) / SPREAD; i += 1) {
       for (let j = Math.floor((py - R) / SPREAD); j <= (py + R) / SPREAD; j += 1) {
-        const at = key(i, j);
-        const found = reach.get(at) ?? { i, j, p: seedAt(i, j), d: Infinity };
-        found.d = Math.min(found.d, Math.hypot(found.p[0] - px, found.p[1] - py));
-        reach.set(at, found);
+        const n = (j - j0) * cols + i - i0;
+        if (far[n] === Infinity) { reached.push([i, j, n]); middles[n] = seedAt(i, j); }
+        const d = (middles[n][0] - px) ** 2 + (middles[n][1] - py) ** 2;
+        if (d < far[n]) far[n] = d;
       }
     }
   }
-  let [strokes, stones, big, mid, small] = ['', '', '', '', ''];
-  for (const { i, j, p, d } of reach.values()) {
-    const next = scatter(i, j, 1);
-    // neighbours lean across each other
-    const [thick, turn, odd] = [next(), (((i + j) % 2 ? 0.5 : 0) + next() * 0.42) * Math.PI, next()];
-    if (d < BAND * (0.5 + thick * 0.35)) big += dot(p);
-    else if (d < BAND + 0.45 && !onFloor(plan, p)) {
-      // the shade's ragged edge, spattered past it
-      for (let k = 0; odd > 0.4 && k < 5; k += 1) mid += dot([p[0] + (next() - 0.5) * 0.5, p[1] + (next() - 0.5) * 0.5]);
-      for (let k = 0; k < 7; k += 1) { const [a, q] = [next() * 6.3, 0.2 + next() * 0.55]; small += dot([p[0] + Math.cos(a) * q, p[1] + Math.sin(a) * q]); }
-    }
-    if (d > BAND * (0.72 + thick * 0.28)) {
-      if (odd < 0.14 && d < R && !onFloor(plan, p)) stones += pebble(p, 0.05 + thick * 0.07, next);
-      continue;
-    }
-    const near = [];
-    for (let a = -2; a <= 2; a += 1) for (let b = -2; b <= 2; b += 1) if (a || b) near.push(seedAt(i + a, j + b));
-    const [ux, uy] = [Math.cos(turn), Math.sin(turn)];
-    for (let k = -5; k <= 5; k += 1) {
-      const off = (k + (next() - 0.5) * 0.35) * 0.142;
-      const o = [p[0] - uy * off, p[1] + ux * off];
-      let [lo, hi] = [-0.66, 0.66];
-      for (const q of near) {
-        // the part of the stroke nearer p than q
-        const [mx, my] = [q[0] - p[0], q[1] - p[1]];
-        const c = (q[0] ** 2 + q[1] ** 2 - p[0] ** 2 - p[1] ** 2) / 2 - (o[0] * mx + o[1] * my);
-        const s = ux * mx + uy * my;
-        if (Math.abs(s) < 1e-9) { if (c < 0) hi = lo; } else if (s > 0) hi = Math.min(hi, c / s); else lo = Math.max(lo, c / s);
-      }
-      lo += 0.03 + next() * 0.05;
-      hi -= 0.03 + next() * 0.05;
-      if (hi - lo < 0.12) continue;
-      const bow = (next() - 0.5) * 0.07;
-      const at = (t, side = 0) => `${n1((o[0] + ux * t - uy * side) * U)} ${n1((o[1] + uy * t + ux * side) * U)}`;
-      strokes += `M${at(lo)}Q${at((lo + hi) / 2, bow)} ${at(hi)}`;
-    }
+  const all = ['', '', '', '', ''];
+  for (const [i, j, n] of reached) {
+    const p = middles[n];
+    keep('hatching', key(i, j), [...p, ...p], () => bundle(plan, { i, j, p, d: Math.sqrt(far[n]) })).forEach((d, k) => { all[k] += d; });
   }
+  const [strokes, stones, big, mid, small] = all;
   return { strokes, stones, shade: [[big, 1.05 * U], [mid, 0.27 * U], [small, 1.7]] };
+}
+
+/** One bundle of strokes, its middle `p` being `d` from the nearest wall:
+ *  [strokes, stones, big blots, middling ones, small ones]. */
+function bundle(plan, { i, j, p, d }) {
+  let [strokes, stones, big, mid, small] = ['', '', '', '', ''];
+  const next = scatter(i, j, 1);
+  // neighbours lean across each other
+  const [thick, turn, odd] = [next(), (((i + j) % 2 ? 0.5 : 0) + next() * 0.42) * Math.PI, next()];
+  if (d < BAND * (0.5 + thick * 0.35)) big += dot(p);
+  else if (d < BAND + 0.45 && !onFloor(plan, p)) {
+    // the shade's ragged edge, spattered past it
+    for (let k = 0; odd > 0.4 && k < 5; k += 1) mid += dot([p[0] + (next() - 0.5) * 0.5, p[1] + (next() - 0.5) * 0.5]);
+    for (let k = 0; k < 7; k += 1) { const [a, q] = [next() * 6.3, 0.2 + next() * 0.55]; small += dot([p[0] + Math.cos(a) * q, p[1] + Math.sin(a) * q]); }
+  }
+  if (d > BAND * (0.72 + thick * 0.28)) {
+    if (odd < 0.14 && d < R && !onFloor(plan, p)) stones += pebble(p, 0.05 + thick * 0.07, next);
+    return [strokes, stones, big, mid, small];
+  }
+  const near = [];
+  for (let a = -2; a <= 2; a += 1) for (let b = -2; b <= 2; b += 1) if (a || b) near.push(seedAt(i + a, j + b));
+  const [ux, uy] = [Math.cos(turn), Math.sin(turn)];
+  for (let k = -5; k <= 5; k += 1) {
+    const off = (k + (next() - 0.5) * 0.35) * 0.142;
+    const o = [p[0] - uy * off, p[1] + ux * off];
+    let [lo, hi] = [-0.66, 0.66];
+    for (const q of near) {
+      // the part of the stroke nearer p than q
+      const [mx, my] = [q[0] - p[0], q[1] - p[1]];
+      const c = (q[0] ** 2 + q[1] ** 2 - p[0] ** 2 - p[1] ** 2) / 2 - (o[0] * mx + o[1] * my);
+      const s = ux * mx + uy * my;
+      if (Math.abs(s) < 1e-9) { if (c < 0) hi = lo; } else if (s > 0) hi = Math.min(hi, c / s); else lo = Math.max(lo, c / s);
+    }
+    lo += 0.03 + next() * 0.05;
+    hi -= 0.03 + next() * 0.05;
+    if (hi - lo < 0.12) continue;
+    const bow = (next() - 0.5) * 0.07;
+    const at = (t, side = 0) => `${n1((o[0] + ux * t - uy * side) * U)} ${n1((o[1] + uy * t + ux * side) * U)}`;
+    strokes += `M${at(lo)}Q${at((lo + hi) / 2, bow)} ${at(hi)}`;
+  }
+  return [strokes, stones, big, mid, small];
 }
 
 function pebble([x, y], r, next) {
@@ -337,28 +358,35 @@ function pebble([x, y], r, next) {
 
 /** Pebbles and grit on the floor of natural caves, thickest by the walls:
  *  {stones, grit}, each an SVG path. */
-export function debris(plan) {
-  let [stones, grit] = ['', ''];
-  const dry = (p) => !plan.stamps.some((s) => dist(p, [s.x, s.y]) < 0.55 * Math.max(s.width, s.length));
+export function debris(plan, { keep } = recall(null, plan)) {
+  const all = ['', ''];
   for (const [n, c] of plan.caves.entries()) {
     if (c.what !== 'cave' || area(c.points) < 1) continue;
-    const [xs, ys] = [c.points.map((p) => p[0]), c.points.map((p) => p[1])];
-    const edge = along(c.points, 0.3, true);
-    const step = 0.4;
-    for (let i = Math.floor(Math.min(...xs) / step); i <= Math.max(...xs) / step; i += 1) {
-      for (let j = Math.floor(Math.min(...ys) / step); j <= Math.max(...ys) / step; j += 1) {
-        const next = scatter(i, j, 2);
-        const [ax, ay, luck, size] = [next(), next(), next(), next()];
-        if (luck > 0.42) continue;
-        const p = [(i + ax) * step, (j + ay) * step];
-        if (!inside(p, c.points) || plan.caves.some((o, k) => k < n && o.what === 'cave' && inside(p, o.points)) || !onFloor(plan, p) || waterAt(plan, p) >= 0 || !dry(p)) continue;
-        const d = edge.reduce((least, q) => Math.min(least, dist(p, q)), Infinity);
-        if (d < 0.12 || luck > 0.42 * Math.exp(-(d - 0.12) * 0.9) + 0.05) continue;
-        if (size > 0.62) stones += pebble(p, 0.035 + (size - 0.62) * 0.14, next); else grit += `M${n1(p[0] * U)} ${n1(p[1] * U)}h0.1`;
-      }
+    const box = boxAround(c.points);
+    keep('debris', `${n} ${c.points}`, box, () => strewn(plan, c, n, box)).forEach((d, i) => { all[i] += d; });
+  }
+  return { stones: all[0], grit: all[1] };
+}
+
+/** One cave's: [stones, grit]. Where caves overlap, the first has the floor. */
+function strewn(plan, c, n, [x0, y0, x1, y1]) {
+  let [stones, grit] = ['', ''];
+  const dry = (p) => !plan.stamps.some((s) => dist(p, [s.x, s.y]) < 0.55 * Math.max(s.width, s.length));
+  const edge = along(c.points, 0.3, true);
+  const step = 0.4;
+  for (let i = Math.floor(x0 / step); i <= x1 / step; i += 1) {
+    for (let j = Math.floor(y0 / step); j <= y1 / step; j += 1) {
+      const next = scatter(i, j, 2);
+      const [ax, ay, luck, size] = [next(), next(), next(), next()];
+      if (luck > 0.42) continue;
+      const p = [(i + ax) * step, (j + ay) * step];
+      if (!inOutline(p, c) || plan.caves.some((o, k) => k < n && o.what === 'cave' && inOutline(p, o)) || !onFloor(plan, p) || waterAt(plan, p) >= 0 || !dry(p)) continue;
+      const d = edge.reduce((least, q) => Math.min(least, dist(p, q)), Infinity);
+      if (d < 0.12 || luck > 0.42 * Math.exp(-(d - 0.12) * 0.9) + 0.05) continue;
+      if (size > 0.62) stones += pebble(p, 0.035 + (size - 0.62) * 0.14, next); else grit += `M${n1(p[0] * U)} ${n1(p[1] * U)}h0.1`;
     }
   }
-  return { stones, grit };
+  return [stones, grit];
 }
 
 /** The floors' grid ruled by hand: {ruled (worked floors), dotted (natural

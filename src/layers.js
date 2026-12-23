@@ -8,7 +8,9 @@
 // standing in a cave is a hole in the floor, so the same rock shows in it.
 // Where a floor is open (a passage nobody has followed yet) the rock stops.
 
+import { boxed } from './boxes.js';
 import { PAGE, UNIT } from './geometry.js';
+import { recall } from './memory.js';
 import { onFloor } from './plan.js';
 import { debris, handGrid, hatching, planArt } from './planart.js';
 import { levelTransform, printedParts, stampParts, stampShade, stampTitle, stampTransform } from './stamps.js';
@@ -53,9 +55,13 @@ export function drawStamp(stamp, { ink = '#45484d', paper = '#fbfcfd', title = t
  * `id` keeps the ids of several maps on one page apart. `paper` is the box
  * of the page, in units. `lines: true` draws only `over`, with no paint, for
  * a ghost of what a tool would place. `art` is planArt(plan, style.walls),
- * if you have it already.
+ * if you have it already. `memory`, an object you keep for this map and pass
+ * each time, makes drawing it again quick: only what is near a change is
+ * worked out afresh, and the picture is the same.
  */
-export function drawLayers(plan, { style: wanted, id: name = 'map', paper = PAGE, lines = false, art: made = null } = {}) {
+export function drawLayers(given, { style: wanted, id: name = 'map', paper = PAGE, lines = false, art: made = null, memory = null } = {}) {
+  const plan = boxed(given);
+  const kept = recall(lines ? null : memory, plan);
   const style = styleOf(wanted);
   const laid = !lines && isPainted(style);
   const art = made ?? planArt(plan, isPainted(style) ? style.walls : 'ruled');
@@ -142,7 +148,7 @@ export function drawLayers(plan, { style: wanted, id: name = 'map', paper = PAGE
     if (style.rock && !['hatch', 'stipple', 'bevel', 'solid'].includes(rockEdge)) out.push(edge(style.rock, style.rockWidth, style.rockOpacity, 'rock'));
     if (textures.rock && !solid) out.push(edge(url('texture-rock'), style.rockWidth, textures.rock.opacity));
     if (rockEdge === 'hatch') {
-      const { strokes, stones, shade: blots } = hatching(plan);
+      const { strokes, stones, shade: blots } = hatching(plan, kept);
       out.push(el('g', { stroke: style.rock, 'stroke-linecap': 'round', fill: 'none', opacity: style.rockOpacity },
         blots.map(([d, width]) => el('path', { d, 'stroke-width': width }))),
       el('path', { d: strokes, stroke: ink, 'stroke-width': 1.35, 'stroke-linecap': 'round', fill: 'none', 'data-part': 'hatching' }),
@@ -155,10 +161,10 @@ export function drawLayers(plan, { style: wanted, id: name = 'map', paper = PAGE
           { transform: `translate(${by} ${by})`, stroke, opacity }, walls()))));
     }
     if (rockEdge === 'stipple') {
-      const { dots, stones } = stipple(plan);
+      const { dots, stones } = stipple(plan, kept);
       out.push(dots.map(([d, width], i) => el('path', { d, stroke: style.rock, 'stroke-width': width, 'stroke-linecap': 'round', fill: 'none', 'data-part': i ? null : 'stipple' })),
         el('path', { d: stones, stroke: ink, 'stroke-width': 1, 'stroke-linejoin': 'round', fill: style.paper }),
-        el('path', { d: bricks(plan), stroke: ink, 'stroke-width': 0.75, 'stroke-linecap': 'round', fill: 'none', 'data-part': 'bricks' }));
+        el('path', { d: bricks(plan, kept), stroke: ink, 'stroke-width': 0.75, 'stroke-linecap': 'round', fill: 'none', 'data-part': 'bricks' }));
     }
     return out;
   };
@@ -220,9 +226,9 @@ export function drawLayers(plan, { style: wanted, id: name = 'map', paper = PAGE
       el('rect', { ...ALL, fill: url('grid'), 'data-part': 'floor-grid' })));
     if (shade && carved) over.push(el('g', { filter: url('sinks'), 'data-part': 'shade' }, el('g', { mask: url('sunk') }, floors('#fff', 1))));
   }
-  if (hand && !carved) over.push(el('path', { d: contours(plan), stroke: ink, 'stroke-width': 0.7, ...ROUND, fill: 'none' }));
+  if (hand && !carved) over.push(el('path', { d: contours(plan, kept), stroke: ink, 'stroke-width': 0.7, ...ROUND, fill: 'none' }));
   if (laid && style.debris) {
-    const { grit, stones } = debris(plan);
+    const { grit, stones } = debris(plan, kept);
     over.push(el('path', { d: grit, stroke: ink, 'stroke-width': 1.1, 'stroke-linecap': 'round', fill: 'none' }),
       el('path', { d: stones, stroke: ink, 'stroke-width': 0.8, fill: style.floor, 'data-part': 'debris' }));
   }
@@ -246,6 +252,7 @@ export function drawLayers(plan, { style: wanted, id: name = 'map', paper = PAGE
   }
   over.push(art.stamps.map((s) => drawStamp(s, { ...look, paper: carved ? style.labelHalo : paperColour })));
 
+  kept.done();
   const texture = (kind) => (textures[kind] ? url(`texture-${kind}`) : null);
   return { defs: defs.flat(Infinity).join(''), under, over: over.flat(Infinity).join(''),
     fills: { grid: lines ? null : url('grid'), paper: texture('paper'), rock: texture('rock') } };
