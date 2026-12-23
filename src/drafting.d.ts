@@ -29,6 +29,8 @@ export interface StrokeOptions {
   stamp?: StampName;
   /** The way the pointer was going as it came down, in squares. */
   lean?: Point | null;
+  /** Read the stroke at a slant first: a slanted passage, stairs or bridge, a cut corner, a straight channel. For a shortcut key. */
+  diagonal?: boolean;
   /** A square's side in feet. Default 10. */
   feet?: number;
   /** The box a label's words cover, in squares, for rubbing out and moving labels. */
@@ -45,8 +47,8 @@ export interface Showing {
   red?: boolean;
   /** The box's size is worth showing. */
   size?: boolean;
-  /** Edges a wall would stand on. */
-  edges?: Edge[];
+  /** The corners a wall would run through. */
+  path?: Point[];
   /** The line drawn so far. */
   trail?: Point[];
 }
@@ -55,6 +57,8 @@ export interface Showing {
 export class Stroke {
   constructor(plan: Plan, tool: Tool, from: Point, options?: StrokeOptions);
   readonly tapped: boolean;
+  /** As in the options; it can change while the pointer is down. */
+  diagonal: boolean;
   move(point: Point): void;
   shows(): Showing;
   finish(): Found;

@@ -32,6 +32,8 @@ export function eachBit(text: string, found: (x: number, y: number) => void): vo
 
 /** Boxes, in units. */
 export function bounds(shape: Shape): Box | null;
+/** A stamp's size across and down once it is turned, in squares. */
+export function turnedSize(stamp: { width?: number; length?: number; turn?: number }): Point;
 export function labelBox(label: { x: number; y: number; text?: string }): Box;
 export function extent(shapes: Shape[], points?: Point[]): Box | null;
 

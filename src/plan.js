@@ -6,12 +6,16 @@
 //   floor   Set of "x,y": the squares that are floor
 //   walls   Map of edge → 1 (a plain wall) or a door. An edge is "hx,y",
 //           the top of square (x, y), or "vx,y", its left side
+//   slants  walls that run at a slant, corner to corner; and `parts`, the
+//           squares they leave only partly floor: see slants.js
 //   caves   [{what, points, gaps, doors}]: a free outline. `what` is a
 //           `cave`, a `round` room, a straight-sided `passage` (slanted or half
 //           a square wide), or `rock` (a column in a floor). `gaps` are the
 //           points where the edge is open, `doors` the doors standing in it
+//           (one with a `turn` stands across a passage, not in its edge)
 //   water   [{what, points, width}]: a `pool`'s outline, or the middle of a
-//           `stream` `width` squares wide
+//           `stream` `width` squares wide; a `straight` one is a channel
+//           cut from one end to the other
 //   stamps  [{name, x, y, width, length, turn, flip, trapped}] centred on
 //           (x, y), `width` across and `length` along before it is turned
 //   labels  [{x, y, text}]    pens  [{points, line}]
@@ -20,7 +24,8 @@
 // taken away leaves the floor whole on both sides, and the rock is only
 // ever drawn outside a floor.
 
-import { LIMIT, TILE, UNIT, eachBit, pack, unpack } from './geometry.js';
+import { carrySlants, clearSlants } from './slants.js';
+import { LIMIT, TILE, UNIT, eachBit, pack, toSegment, turnedSize, unpack } from './geometry.js';
 
 /** The squares paper can grow to: [x0, y0, x1, y1]. */
 export const BOX = LIMIT.map((v) => v / UNIT);
@@ -83,13 +88,15 @@ export function ring([a, b]) {
 // ── the plan itself ───────────────────────────────────────────────────────
 
 export function empty() {
-  return { floor: new Set(), walls: new Map(), caves: [], water: [], stamps: [], labels: [], pens: [] };
+  return { floor: new Set(), walls: new Map(), slants: [], parts: new Map(), caves: [], water: [], stamps: [], labels: [], pens: [] };
 }
 
 export function copy(plan) {
   return {
     floor: new Set(plan.floor),
     walls: new Map(plan.walls),                  // a door is never changed in place
+    slants: plan.slants.map((s) => ({ ...s, gaps: [...s.gaps], doors: s.doors.map((d) => ({ ...d })) })),
+    parts: new Map(plan.parts),                  // nor an outline
     caves: plan.caves.map((c) => ({ ...c, points: c.points.map((p) => [...p]), gaps: c.gaps.map((p) => [...p]), doors: c.doors.map((d) => ({ ...d })) })),
     water: plan.water.map((w) => ({ ...w, points: w.points.map((p) => [...p]) })),
     stamps: plan.stamps.map((s) => ({ ...s })),
@@ -100,7 +107,30 @@ export function copy(plan) {
 
 const units = (v) => Math.round(v * UNIT);
 const flat = (points) => points.flatMap(([x, y]) => [units(x), units(y)]);
+// along a slanted wall, and inside a part square: finer than a unit, so a
+// wall and the floor beside it still meet
+const FINE = 1000;
+const fine = (v) => Math.round(v * FINE);
 const pairs = (list) => Array.from({ length: list.length / 2 }, (_, i) => [list[2 * i] / UNIT, list[2 * i + 1] / UNIT]);
+
+/** A straight passage's points as they are kept, its four corners, and drawn,
+ *  half a square apart. A kept point is a whole unit, so with every point
+ *  kept a slanted side would shake; one pulled out of true keeps them all. */
+function cornersOf(points) {
+  const n = points.length;
+  const kept = points.filter((p, i) => toSegment(...p, points[(i + n - 1) % n], points[(i + 1) % n]) > 1 / UNIT);
+  const onSide = (p) => kept.some((c, i) => toSegment(...p, c, kept[(i + 1) % 4]) < 1 / UNIT);
+  return kept.length === 4 && points.every(onSide) ? kept : points;
+}
+/** The points along a straight-sided outline, from its corners: half a square
+ *  apart, each side divided evenly so its corners stay corners. */
+export function sided(corners) {
+  return corners.flatMap((c, i) => {
+    const next = corners[(i + 1) % corners.length];
+    const n = Math.max(1, Math.ceil(dist(c, next) / 0.5));
+    return Array.from({ length: n }, (_, k) => [c[0] + ((next[0] - c[0]) * k) / n, c[1] + ((next[1] - c[1]) * k) / n]);
+  });
+}
 
 function bits(on) {
   let out = '';
@@ -113,8 +143,8 @@ function bits(on) {
 const DOOR_FIELDS = ({ name, width = 1, flip = false, trapped = false }) => ({ name, width, flip, trapped });
 
 /** The plan as the shapes a page keeps (no ids): each of `tile` (ten
- *  squares by ten of floor and wall), `cave`, `water`, `stamp`, `label`
- *  and `pen`, plain JSON. */
+ *  squares by ten of floor and wall), `slant`, `part`, `cave`, `water`,
+ *  `stamp`, `label` and `pen`, plain JSON. */
 export function toShapes(plan) {
   const tiles = new Map();
   const put = (field, x, y) => {
@@ -139,16 +169,24 @@ export function toShapes(plan) {
     const [x, y] = xy(at);
     out.push({ kind: 'tile', x, y, floor: bits(tile.floor), across: bits(tile.across), down: bits(tile.down) });
   }
+  for (const s of plan.slants) {
+    out.push({ kind: 'slant', points: pack([s.a, s.b].map((p) => p.map((v) => v * UNIT))), gaps: s.gaps.map(fine),
+      doors: s.doors.map((d) => ({ at: fine(d.at), ...DOOR_FIELDS(d) })), open: Boolean(s.open), was: (s.was ?? []).flat() });
+  }
+  for (const [cell, points] of plan.parts) {
+    const [x, y] = xy(cell);
+    out.push({ kind: 'part', x, y, points: points.flatMap((p) => [fine(p[0] - x), fine(p[1] - y)]) });
+  }
   for (const c of plan.caves) {
-    out.push({ kind: 'cave', what: c.what, points: pack(c.points.map((p) => p.map((v) => v * UNIT))), gaps: flat(c.gaps),
-      doors: c.doors.map((d) => ({ x: units(d.x), y: units(d.y), ...DOOR_FIELDS(d) })) });
+    out.push({ kind: 'cave', what: c.what, points: pack((c.what === 'passage' ? cornersOf(c.points) : c.points).map((p) => p.map((v) => v * UNIT))), gaps: flat(c.gaps),
+      doors: c.doors.map((d) => ({ x: units(d.x), y: units(d.y), ...DOOR_FIELDS(d), ...(d.turn === undefined ? {} : { turn: d.turn }) })) });
   }
   for (const w of plan.water) {
-    out.push({ kind: 'water', what: w.what, points: pack(w.points.map((p) => p.map((v) => v * UNIT))), width: units(w.width ?? 1) });
+    out.push({ kind: 'water', what: w.what, points: pack(w.points.map((p) => p.map((v) => v * UNIT))), width: units(w.width ?? 1), ...(w.straight ? { straight: true } : {}) });
   }
   for (const s of plan.stamps) {
-    out.push({ kind: 'stamp', name: s.name, x: units(s.x), y: units(s.y), width: s.width ?? 1, length: s.length ?? 1,
-      turn: s.turn ?? 0, flip: Boolean(s.flip), trapped: Boolean(s.trapped) });
+    out.push({ kind: 'stamp', name: s.name, x: units(s.x), y: units(s.y), width: units(s.width ?? 1) / UNIT, length: units(s.length ?? 1) / UNIT,
+      turn: Math.round(s.turn ?? 0), flip: Boolean(s.flip), trapped: Boolean(s.trapped) });
   }
   for (const l of plan.labels) out.push({ kind: 'label', x: units(l.x), y: units(l.y), text: l.text });
   for (const p of plan.pens) out.push({ kind: 'pen', points: p.points });
@@ -164,11 +202,19 @@ export function fromShapes(shapes) {
       eachBit(s.floor, (x, y) => plan.floor.add(key(s.x * TILE + x, s.y * TILE + y)));
       eachBit(s.across, (x, y) => plan.walls.set(`h${key(s.x * TILE + x, s.y * TILE + y)}`, 1));
       eachBit(s.down, (x, y) => plan.walls.set(`v${key(s.x * TILE + x, s.y * TILE + y)}`, 1));
+    } else if (s.kind === 'slant') {
+      const [a, b] = unpack(s.points).map((p) => p.map((v) => v / UNIT));
+      const was = Array.from({ length: (s.was?.length ?? 0) / 2 }, (_, i) => [s.was[2 * i], s.was[2 * i + 1]]);
+      plan.slants.push({ a, b, gaps: (s.gaps ?? []).map((t) => t / FINE), doors: (s.doors ?? []).map((d) => ({ ...DOOR_FIELDS(d), at: d.at / FINE })),
+        open: Boolean(s.open), was: was.length ? was : null });
+    } else if (s.kind === 'part') {
+      plan.parts.set(key(s.x, s.y), Array.from({ length: s.points.length / 2 }, (_, i) => [s.x + s.points[2 * i] / FINE, s.y + s.points[2 * i + 1] / FINE]));
     } else if (s.kind === 'cave') {
-      plan.caves.push({ what: s.what, points: unpack(s.points).map((p) => p.map((v) => v / UNIT)), gaps: pairs(s.gaps ?? []),
-        doors: (s.doors ?? []).map((d) => ({ ...DOOR_FIELDS(d), x: d.x / UNIT, y: d.y / UNIT })) });
+      const points = unpack(s.points).map((p) => p.map((v) => v / UNIT));
+      plan.caves.push({ what: s.what, points: s.what === 'passage' && points.length === 4 ? sided(points) : points, gaps: pairs(s.gaps ?? []),
+        doors: (s.doors ?? []).map((d) => ({ ...DOOR_FIELDS(d), ...(d.turn === undefined ? {} : { turn: d.turn }), x: d.x / UNIT, y: d.y / UNIT })) });
     } else if (s.kind === 'water') {
-      plan.water.push({ what: s.what, points: unpack(s.points).map((p) => p.map((v) => v / UNIT)), width: s.width / UNIT });
+      plan.water.push({ what: s.what, points: unpack(s.points).map((p) => p.map((v) => v / UNIT)), width: s.width / UNIT, ...(s.straight ? { straight: true } : {}) });
     } else if (s.kind === 'stamp') stamps.push(s);
     else if (s.kind === 'label') plan.labels.push({ x: s.x / UNIT, y: s.y / UNIT, text: s.text });
     else if (s.kind === 'pen') plan.pens.push({ points: s.points, line: unpack(s.points).map((p) => p.map((v) => v / UNIT)) });
@@ -220,17 +266,24 @@ export function changes(shapes, plan) {
 /** Stamps that stand in a wall. */
 export const DOORS = new Set(['door', 'double_door', 'secret_door', 'locked_door', 'one_way_door', 'false_door', 'archway', 'portcullis']);
 
-/** The box a stamp covers: [x0, y0, x1, y1]. */
+/** The box a stamp covers: [x0, y0, x1, y1] (round all of one that stands at a slant). */
 export function stampBox(s) {
-  const [w, h] = (s.turn ?? 0) % 180 === 0 ? [s.width ?? 1, s.length ?? 1] : [s.length ?? 1, s.width ?? 1];
+  const [w, h] = turnedSize(s);
   return [s.x - w / 2, s.y - h / 2, s.x + w / 2, s.y + h / 2];
+}
+/** Whether a point is on a stamp. */
+function onStamp([px, py], s) {
+  const turn = ((s.turn ?? 0) * Math.PI) / 180;
+  const [dx, dy] = [px - s.x, py - s.y];
+  const [c, n] = [Math.cos(turn), Math.sin(turn)];
+  return Math.abs(dx * c + dy * n) <= (s.width ?? 1) / 2 + 1e-9 && Math.abs(dy * c - dx * n) <= (s.length ?? 1) / 2 + 1e-9;
 }
 
 const within = ([x, y], [x0, y0, x1, y1]) => x >= x0 && y >= y0 && x <= x1 && y <= y1;
 
 /** The index of the stamp on top at a point, or -1. */
 export function stampAt(plan, point) {
-  return plan.stamps.findLastIndex((s) => within(point, stampBox(s)));
+  return plan.stamps.findLastIndex((s) => onStamp(point, s));
 }
 
 // ── free outlines ─────────────────────────────────────────────────────────
@@ -296,13 +349,7 @@ export function strip(a, b, width, before = 0.5, after = before) {
   const [nx, ny] = [(-uy * width) / 2, (ux * width) / 2];
   const corners = [[ends[0][0] + nx, ends[0][1] + ny], [ends[1][0] + nx, ends[1][1] + ny],
     [ends[1][0] - nx, ends[1][1] - ny], [ends[0][0] - nx, ends[0][1] - ny]];
-  // each side divided evenly, so its corners stay corners
-  const points = corners.flatMap((c, i) => {
-    const next = corners[(i + 1) % 4];
-    const n = Math.max(1, Math.ceil(dist(c, next) / 0.5));
-    return Array.from({ length: n }, (_, k) => [c[0] + ((next[0] - c[0]) * k) / n, c[1] + ((next[1] - c[1]) * k) / n]);
-  });
-  return { what: 'passage', points, gaps: ends, doors: [] };
+  return { what: 'passage', points: sided(corners), gaps: ends, doors: [] };
 }
 
 /** A round room (an oval in a longer box) filling the box [x0, y0, x1, y1]. */
@@ -332,7 +379,9 @@ export function stripWidth({ points }) {
  *  column standing in one. */
 export function onFloor(plan, point) {
   if (plan.caves.some((c) => c.what === 'rock' && inside(point, c.points))) return false;
-  return plan.floor.has(key(Math.floor(point[0]), Math.floor(point[1]))) || plan.caves.some((c) => c.what !== 'rock' && inside(point, c.points));
+  const cell = key(Math.floor(point[0]), Math.floor(point[1]));
+  const part = plan.parts.get(cell);
+  return (plan.floor.has(cell) && (!part || inside(point, part))) || plan.caves.some((c) => c.what !== 'rock' && inside(point, c.points));
 }
 
 /** The nearest place on a cave's edge that shows: {cave, at: [x, y]}, or null. */
@@ -416,7 +465,7 @@ export function cutWater(water, box) {
   for (const p of along(water.points, 0.25, false)) {
     if (within(p, box)) runs.push([]); else runs.at(-1).push(p);
   }
-  return runs.filter((r) => r.length > 3).map((points) => ({ ...water, points: even(points, false) }));
+  return runs.filter((r) => r.length > 3).map((points) => ({ ...water, points: water.straight ? points : even(points, false) }));
 }
 
 /** The index of the water on top at a point, or -1. */
@@ -444,7 +493,9 @@ export function clearCaves(plan) {
 export function dig(plan, cells) {
   const box = new Set(cells.map(([x, y]) => key(x, y)));
   const old = new Set(plan.floor);
-  for (const c of box) plan.floor.add(c);
+  for (const c of box) if (plan.parts.has(c)) old.delete(c);
+  clearSlants(plan, [...box].filter((c) => !old.has(c)));
+  for (const c of box) { plan.floor.add(c); plan.parts.delete(c); }
   for (const [x, y] of cells) {
     const fresh = !old.has(key(x, y));
     for (const [edge, beyond] of edges(x, y)) {
@@ -457,7 +508,8 @@ export function dig(plan, cells) {
 /** Squares made rock again, their neighbours walled. */
 export function fill(plan, cells) {
   const gone = new Set(cells.map(([x, y]) => key(x, y)));
-  for (const c of gone) plan.floor.delete(c);
+  for (const c of gone) { plan.floor.delete(c); plan.parts.delete(c); }
+  clearSlants(plan, gone);
   for (const [x, y] of cells) {
     for (const [edge, beyond] of edges(x, y)) {
       if (!plan.floor.has(beyond)) plan.walls.delete(edge); else if (!plan.walls.has(edge)) plan.walls.set(edge, 1);
@@ -471,7 +523,8 @@ export function fill(plan, cells) {
 export function hall(plan, path) {
   const old = new Set(plan.floor);
   const before = new Map(plan.walls);
-  for (const [x, y] of path) plan.floor.add(key(x, y));
+  clearSlants(plan, path.map((c) => key(...c)));
+  for (const [x, y] of path) { const c = key(x, y); plan.floor.add(c); if (plan.parts.delete(c)) old.delete(c); }
   for (const [x, y] of path) {
     if (!old.has(key(x, y))) for (const [edge] of edges(x, y)) if (!before.has(edge)) plan.walls.set(edge, 1);
   }
@@ -577,6 +630,7 @@ export function reshape(plan, from, to, dx, dy) {
       } else if (to.has(key(x + dx, y + dy)) && (!from.has(beyond) || to.has(there[i][1]))) keep.push([...there[i], wall]);
     });
   }
+  const was = { slants: plan.slants, parts: new Map(plan.parts) };
   const { stamps, labels, water } = carried(plan, from);
   plan.stamps = plan.stamps.filter((s) => !stamps.includes(s));
   fill(plan, [...from].map(xy));
@@ -617,6 +671,7 @@ export function reshape(plan, from, to, dx, dy) {
     else if (!plan.floor.has(key(at[0] + a, at[1] + b))) plan.walls.delete(ahead(at));
   }
   for (const c of dug) for (const [edge, beyond] of edges(...xy(c))) if (dug.has(beyond)) plan.walls.delete(edge);
+  carrySlants(plan, was, from, to, dx, dy);
   return true;
 }
 
@@ -639,6 +694,7 @@ export function shift(plan, cell, dx, dy) {
   for (const c of to) plan.floor.add(c);
   for (const [edge, wall] of walls) plan.walls.set(edge, wall);
   for (const thing of [...stamps, ...labels]) { thing.x += dx; thing.y += dy; }
+  carrySlants(plan, { slants: plan.slants, parts: plan.parts }, from, new Set(to), dx, dy);
   return true;
 }
 
@@ -718,6 +774,11 @@ export function pull(plan, run, by) {
 /** Puts a changed plan right: doors only where there is a wall to hold
  *  them, and never one over another. */
 export function tidy(plan) {
+  // a passage's open end that something now joins is open no more
+  for (const c of plan.caves) {
+    if (c.what !== 'passage') continue;
+    c.gaps = c.gaps.filter(([x, y]) => ![[0, 0], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3]].some(([a, b]) => plan.floor.has(key(Math.floor(x + a), Math.floor(y + b)))));
+  }
   const taken = new Set();
   for (const [edge, wall] of [...plan.walls].sort(([a], [b]) => (a < b ? -1 : 1))) {
     if (!isDoor(wall)) continue;

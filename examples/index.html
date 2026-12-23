@@ -43,10 +43,12 @@
 
   const HINTS = {
     floor: 'Drag out a room, or a passage one square wide. Tap a wall for a door.',
-    cave: 'Draw round the edge of a cave.', wall: 'Drag along the grid.', water: 'Draw round a pool, or along a stream.',
+    cave: 'Draw round the edge of a cave.', wall: 'Drag along the grid, or straight across it.', water: 'Draw round a pool, or along a stream.',
     stamp: 'Tap a square, or drag to size. Doors go on walls.', erase: 'Rub over a wall, or drag a box over floor.',
     move: 'Drag a wall, a door, a stamp, or the middle of a room.',
   };
+
+  const SHORTCUT = 'Hold Shift, or drag with the right button, for diagonals.';
 
   function show(shown = plan) {
     map = drawDungeonMap(shown, { style: $('style').value, size: 26, page: [0, 0, 40, 26], textures: '../textures' });
@@ -69,7 +71,7 @@
       button.setAttribute('aria-pressed', option.on ?? i === picked);
       button.onclick = () => { keep(option.plan); offer(option.more?.() ?? { options, picked: option.on === undefined ? i : picked, note }); };
       return button;
-    }) : [note || HINTS[tool]];
+    }) : [note || `${HINTS[tool]} ${'floor wall water stamp'.includes(tool) ? SHORTCUT : ''}`];
     $('readings').replaceChildren(...buttons);
   }
 
@@ -79,19 +81,25 @@
     show();
   }
 
+  // Shift or the right button, held at any time in the drag
+  let right = false;
+  $('map').addEventListener('contextmenu', (event) => event.preventDefault());
   $('map').addEventListener('pointerdown', (event) => {
-    if (event.button !== 0 || !event.target.closest('svg')) return;
+    if ((event.button !== 0 && event.button !== 2) || stroke || !event.target.closest('svg')) return;
     event.preventDefault();
     $('map').setPointerCapture(event.pointerId);
-    stroke = new Stroke(plan, tool, at(event), { stamp: $('stamp').value });
+    right = event.button === 2;
+    stroke = new Stroke(plan, tool, at(event), { stamp: $('stamp').value, diagonal: right || event.shiftKey });
   });
   $('map').addEventListener('pointermove', (event) => {
     if (!stroke) return;
     stroke.move(at(event));
+    stroke.diagonal = right || event.shiftKey;
     show(stroke.shows().plan ?? plan);
   });
-  $('map').addEventListener('pointerup', () => {
+  $('map').addEventListener('pointerup', (event) => {
     if (!stroke) return;
+    stroke.diagonal = right || event.shiftKey;
     const found = stroke.finish();
     stroke = null;
     if (found.options.length) { past.push(plan); keep(found.options[found.picked].plan); } else show();

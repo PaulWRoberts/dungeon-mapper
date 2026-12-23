@@ -2,7 +2,7 @@ import type { Box, Point } from './geometry.js';
 import type { Cave, Door, Plan, Shape, Stamp, StampName } from './plan.js';
 
 export type { Box, Point } from './geometry.js';
-export type { Cave, Door, Label, Pen, Plan, Shape, Stamp, StampName, Wall, Water } from './plan.js';
+export type { Cave, Door, Label, Pen, Plan, Shape, Slant, Stamp, StampName, Wall, Water } from './plan.js';
 
 export type StyleId = 'ink' | 'classic' | 'crosshatch' | 'stipple' | 'carved-stone';
 
@@ -148,7 +148,7 @@ export interface PlanArt {
   mouths: string;
   caves: { d: string; what: Cave['what']; gaps: { x: number; y: number; r: number }[] }[];
   rocks: { d: string }[];
-  water: { d: string; what: 'pool' | 'stream'; width: number; inside: boolean }[];
+  water: { d: string; what: 'pool' | 'stream'; width: number; inside: boolean; straight?: boolean; rim?: string }[];
   doors: (Door & { x: number; y: number; turn: number })[];
   stamps: Stamp[];
 }
