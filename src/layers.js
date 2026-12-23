@@ -190,6 +190,7 @@ export function drawLayers(plan, { style: wanted, id: name = 'map', paper = PAGE
     const { d } = w;
     const path = (attrs) => el('path', { d, ...attrs });
     const shore = { stroke: ink, 'stroke-width': 1.3 };
+    const cap = w.straight ? 'butt' : 'round';
     const parts = [];
     if (flow) {
       const wet = textures.water ? url('texture-water') : water;
@@ -197,7 +198,7 @@ export function drawLayers(plan, { style: wanted, id: name = 'map', paper = PAGE
         parts.push(path({ fill: wet, ...shore }));
         if (carved) parts.push(el('g', { 'clip-path': url(`pool-${i}`), stroke: waterInk, opacity: 0.14 }, [6, 12, 19].map((width) => path({ 'stroke-width': width }))));
       } else {
-        parts.push(path({ stroke: ink, 'stroke-width': w.width + 1.3, 'stroke-linecap': 'round' }), path({ stroke: wet, 'stroke-width': w.width - 1.3, 'stroke-linecap': 'round' }));
+        parts.push(path({ d: w.rim ?? d, stroke: ink, 'stroke-width': w.width + 1.3, 'stroke-linecap': cap }), path({ stroke: wet, 'stroke-width': w.width - 1.3, 'stroke-linecap': cap }));
       }
       parts.push(el('path', { d: flow[i], stroke: waterInk, 'stroke-width': 0.8, 'stroke-linecap': 'round' }));
     } else if (ringed && w.what === 'pool') {
@@ -206,7 +207,7 @@ export function drawLayers(plan, { style: wanted, id: name = 'map', paper = PAGE
       parts.push(path({ fill: water, ...shore }), el('g', { 'clip-path': url(`pool-${i}`) },
         path({ stroke: ink, 'stroke-width': 13, 'stroke-dasharray': '16 7 5 9', opacity: 0.8 }), path({ stroke: water, 'stroke-width': 11.4 }), path(shore)));
     } else {
-      parts.push(path({ stroke: ink, 'stroke-width': w.width + 1.3, 'stroke-linecap': 'round' }), path({ stroke: water, 'stroke-width': w.width - 1.3, 'stroke-linecap': 'round' }));
+      parts.push(path({ d: w.rim ?? d, stroke: ink, 'stroke-width': w.width + 1.3, 'stroke-linecap': cap }), path({ stroke: water, 'stroke-width': w.width - 1.3, 'stroke-linecap': cap }));
       if (w.width > UNIT * 0.75) {
         parts.push(path({ stroke: ink, 'stroke-width': w.width * 0.5, 'stroke-dasharray': '17 9 6 12', opacity: 0.8 }), path({ stroke: water, 'stroke-width': w.width * 0.5 - 1.5 }));
       }

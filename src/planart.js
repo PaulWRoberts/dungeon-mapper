@@ -10,6 +10,7 @@
 
 import { UNIT, smoothPath } from './geometry.js';
 import { along, dist, edges, inside, isDoor, key, middle, onFloor, parseEdge, sides, stripWidth, waterAt, xy, area } from './plan.js';
+import { floorBeside, onPiece, partEdges, shore } from './slants.js';
 
 const U = UNIT;
 const n1 = (v) => Math.round(v * 10) / 10;
@@ -21,6 +22,15 @@ export function loop(points, straight = false) {
   if (straight) return `M${points.map(([x, y]) => `${n1(x * U)} ${n1(y * U)}`).join('L')}Z`;
   const mid = (a, b) => `${n1(((a[0] + b[0]) / 2) * U)} ${n1(((a[1] + b[1]) / 2) * U)}`;
   return `M${mid(points.at(-1), points[0])}${points.map((p, i) => `Q${n1(p[0] * U)} ${n1(p[1] * U)} ${mid(p, points[(i + 1) % points.length])}`).join('')}Z`;
+}
+
+/** A channel cut straight: its line, and a longer one for its shore to show at the ends. */
+function straightWater(w) {
+  const [a, b] = [w.points[0], w.points.at(-1)];
+  const l = dist(a, b) || 1;
+  const [ux, uy] = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+  const line = (more) => `M${n1(a[0] * U - ux * more)} ${n1(a[1] * U - uy * more)}L${n1(b[0] * U + ux * more)} ${n1(b[1] * U + uy * more)}`;
+  return { straight: true, d: line(-0.65), rim: line(0.65) };
 }
 
 /** Smooth numbers in [0, 1) over the paper: near places get near numbers. */
@@ -63,9 +73,9 @@ const handLoop = (points, rough) => loop(along(soften(points, true), rough ? 0.2
   .map((p) => (rough ? wobble(wobble(p, 0.1, 1.5), 0.045, 4.3) : wobble(p, SHAKE))));
 
 /** Squares joined into one path, a run at a time (a big floor stays short). */
-function squares(floor) {
+function squares(floor, parts = new Map()) {
   const rows = new Map();
-  for (const cell of floor) { const [x, y] = xy(cell); if (!rows.has(y)) rows.set(y, []); rows.get(y).push(x); }
+  for (const cell of floor) { if (parts.has(cell)) continue; const [x, y] = xy(cell); if (!rows.has(y)) rows.set(y, []); rows.get(y).push(x); }
   let d = '';
   for (const [y, xs] of rows) {
     xs.sort((a, b) => a - b);
@@ -76,7 +86,16 @@ function squares(floor) {
       i = j + 1;
     }
   }
+  for (const points of parts.values()) d += loop(points, true);
   return d;
+}
+
+/** A slanted wall's own line, in runs between its openings: [[from, to]], each 0 to 1. */
+function runs(s) {
+  const half = 0.5 / dist(s.a, s.b);
+  let list = [[0, 1]];
+  for (const t of s.gaps) list = list.flatMap(([a, b]) => [[a, Math.min(b, t - half)], [Math.max(a, t + half), b]].filter(([p, q]) => q - p > 1e-6));
+  return list;
 }
 
 /**
@@ -85,7 +104,8 @@ function squares(floor) {
  * these last alone in `bare`),
  * `open` (edges of floor with no wall), `mouths` (squares of rock an open
  * edge looks out on), `caves` ([{d, what, gaps: [{x, y, r}]}], rock columns
- * apart in `rocks`), `water` ([{d, what, width, inside}]), `doors` and
+ * apart in `rocks`), `water` ([{d, what, width, inside}], a straight channel's
+ * with `rim`, its shore's longer line), `doors` and
  * `stamps` (as stamps.js draws them, x and y in units). `hand` is a
  * style's `walls`: `hand` draws walls and shores as a pen would, a little
  * off true, and `carved` and `printed` only the natural ones.
@@ -96,8 +116,34 @@ export function planArt(plan, walls = 'ruled') {
   let [rim, loose, bare, open] = ['', '', '', ''];
   const mouths = new Set();
   const doors = [];
+  const torn = partEdges(plan);
+  // beside a part square, a wall runs only as far as its floor does
+  const bit = (edge, [from, to]) => {
+    const [way, x, y] = parseEdge(edge);
+    return way === 'h' ? `M${n1((x + from) * U)} ${y * U}h${n1((to - from) * U)}` : `M${x * U} ${n1((y + from) * U)}v${n1((to - from) * U)}`;
+  };
+  for (const edge of torn) {
+    const bits = shore(plan, edge);
+    for (const run of bits) rim += bit(edge, run);
+    if (plan.walls.has(edge) && !bits.length && sides(edge).every((c) => plan.floor.has(c)) && onFloor(plan, middle(edge).map((v) => v + 0.01))) loose += seg(edge);
+  }
+  for (const s of plan.slants) {
+    const beside = floorBeside(plan, s).filter(Boolean).length;
+    const steps = walls === 'hand' ? 5 : 1;
+    const line = ([from, to]) => `M${Array.from({ length: steps + 1 }, (_, i) => onPiece(s, from + ((to - from) * i) / steps))
+      .map((p) => (steps > 1 ? wobble(p, SHAKE) : p).map((v) => n1(v * U)).join(' ')).join('L')}`;
+    if (s.open) { if (beside === 1) open += line([0, 1]); continue; }
+    for (const run of runs(s)) {
+      if (beside === 1) rim += line(run); else loose += line(run);
+      if (!beside) bare += line(run);
+    }
+    const half = 0.5 / dist(s.a, s.b);
+    if (beside === 1) for (const t of s.gaps) open += line([t - half, t + half]);
+    for (const { at, ...d } of s.doors) { const [x, y] = onPiece(s, at); doors.push({ ...d, turn: Math.round((Math.atan2(s.b[1] - s.a[1], s.b[0] - s.a[0]) * 180) / Math.PI), x: x * U, y: y * U }); }
+  }
   for (const [edge, wall] of plan.walls) {
-    if (sides(edge).filter((c) => plan.floor.has(c)).length === 1) rim += seg(edge);
+    if (torn.has(edge)) { if (!isDoor(wall)) continue; }        // its line is drawn above
+    else if (sides(edge).filter((c) => plan.floor.has(c)).length === 1) rim += seg(edge);
     else {
       loose += seg(edge);
       if (!onFloor(plan, middle(edge)) && !sides(edge).some((c) => plan.floor.has(c))) bare += seg(edge);
@@ -108,9 +154,11 @@ export function planArt(plan, walls = 'ruled') {
     doors.push({ ...wall, turn: way === 'h' ? 0 : 90, x: (way === 'h' ? x + half : x) * U, y: (way === 'h' ? y : y + half) * U });
   }
   let joins = '';
+  const slanted = plan.caves.filter((c) => c.what === 'passage');
   for (const cell of plan.floor) {
     const [x, y] = xy(cell);
     for (const [i, [edge, beyond]] of edges(x, y).entries()) {
+      if (torn.has(edge)) continue;
       if (plan.floor.has(beyond) || (plan.walls.has(edge) && !isDoor(plan.walls.get(edge)))) continue;
       // a cave or a round room just past it: floor laid across to it, with its sides
       const [dx, dy] = [[0, -1], [0, 1], [-1, 0], [1, 0]][i];
@@ -121,6 +169,19 @@ export function planArt(plan, walls = 'ruled') {
         const out = [dx * reached * U, dy * reached * U];
         joins += `M${ax * U} ${ay * U}l${out[0]} ${out[1]}l${bx * U} ${by * U}l${-out[0]} ${-out[1]}z`;
         rim += `M${ax * U} ${ay * U}l${out[0]} ${out[1]}M${(ax + bx) * U} ${(ay + by) * U}l${out[0]} ${out[1]}`;
+        continue;
+      }
+      // a slanted passage: each side reaches on until it meets it
+      const [ax, ay] = [dx > 0 ? x + 1 : x, dy > 0 ? y + 1 : y];
+      const far = [0.02, 0.98].map((t) => {
+        for (let d = 0.05; d < 1.3; d += 0.05) if (slanted.some((c) => inside(dx ? [ax + dx * d, y + t] : [x + t, ay + dy * d], c.points))) return d + 0.08;
+        return null;
+      });
+      if (far[0] && far[1] && Math.min(...far) < 0.6) {
+        const [bx, by] = dx ? [ax, ay + 1] : [ax + 1, ay];
+        const at = (px, py, d) => `${n1((px + dx * d) * U)} ${n1((py + dy * d) * U)}`;
+        joins += `M${at(ax, ay, 0)}L${at(ax, ay, far[0])}L${at(bx, by, far[1])}L${at(bx, by, 0)}z`;
+        rim += `M${at(ax, ay, 0)}L${at(ax, ay, far[0])}M${at(bx, by, 0)}L${at(bx, by, far[1])}`;
         continue;
       }
       if (plan.walls.has(edge)) continue;
@@ -136,6 +197,7 @@ export function planArt(plan, walls = 'ruled') {
     const r = straight ? Math.min(0.45, stripWidth(c) / 2 - 0.02) : 0.45;
     caves.push({ d: (walls === 'hand' && !straight) || (hand && c.what === 'cave') ? handLoop(c.points, c.what === 'cave') : loop(c.points, straight), what: c.what, gaps: c.gaps.map(([x, y]) => ({ x: x * U, y: y * U, r: r * U })) });
     for (const d of c.doors) {
+      if (d.turn != null) { doors.push({ ...d, x: d.x * U, y: d.y * U }); continue; }
       const n = c.points.length;
       const at = c.points.reduce((best, p, i) => (dist(p, [d.x, d.y]) < dist(c.points[best], [d.x, d.y]) ? i : best), 0);
       const [a, b] = [c.points[(at + n - 1) % n], c.points[(at + 1) % n]];
@@ -145,8 +207,9 @@ export function planArt(plan, walls = 'ruled') {
   const water = plan.water.map((w) => ({
     what: w.what, width: (w.width ?? 1) * U, inside: w.points.some((p) => onFloor(plan, p)),
     d: w.what === 'pool' ? (hand ? handLoop(w.points, true) : loop(w.points)) : smoothPath((hand ? along(soften(w.points), 0.3).map((p) => wobble(p, 0.05)) : w.points).map((p) => p.map((v) => n1(v * U)))),
+    ...(w.straight && straightWater(w)),
   }));
-  return { floor: squares(plan.floor) + joins, rim, loose, bare, open, mouths: [...mouths].map(square).join(''), caves, rocks, water, doors,
+  return { floor: squares(plan.floor, plan.parts) + joins, rim, loose, bare, open, mouths: [...mouths].map(square).join(''), caves, rocks, water, doors,
     stamps: plan.stamps.map((s) => ({ ...s, x: s.x * U, y: s.y * U })) };
 }
 
@@ -167,7 +230,21 @@ export function scatter(x, y, salt = 0) {
  *  (`built`: worked, not a natural cave or a column). */
 export function shores(plan) {
   const out = [];
+  const torn = partEdges(plan);
+  const lone = (p) => !plan.caves.some((c) => c.what !== 'rock' && inside(p, c.points));
+  for (const edge of torn) for (const [from, to] of shore(plan, edge)) for (let i = 0; i < 4; i += 1) {
+    const [way, x, y] = parseEdge(edge);
+    const t = from + ((to - from) * (i + 0.5)) / 4;
+    const p = way === 'h' ? [x + t, y, true] : [x, y + t, true];
+    if (lone(p)) out.push(p);
+  }
+  for (const s of plan.slants) {
+    if (s.open || floorBeside(plan, s).filter(Boolean).length !== 1) continue;
+    const n = Math.max(3, Math.ceil(dist(s.a, s.b) / 0.25));
+    for (let i = 0; i < n; i += 1) { const p = [...onPiece(s, (i + 0.5) / n), true]; if (lone(p)) out.push(p); }
+  }
   for (const edge of plan.walls.keys()) {
+    if (torn.has(edge)) continue;
     if (sides(edge).filter((c) => plan.floor.has(c)).length !== 1) continue;
     const [way, x, y] = parseEdge(edge);
     for (const t of [0.12, 0.37, 0.63, 0.88]) {
@@ -289,8 +366,11 @@ export function debris(plan) {
 export function handGrid(plan) {
   let [ruled, dotted] = ['', ''];
   const seen = new Set();
+  const torn = partEdges(plan);
   const line = (edge, natural) => {
     if (seen.has(edge) || plan.walls.has(edge)) return;
+    // beside a square only partly floor: where there is floor each side of its middle
+    if (torn.has(edge) && ![0.02, -0.02].every((off) => onFloor(plan, middle(edge).map((v) => v + off)))) return;
     seen.add(edge);
     const [way, x, y] = parseEdge(edge);
     const next = scatter(x, y, way === 'h' ? 3 : 4);

@@ -7,6 +7,7 @@
 
 import { UNIT } from './geometry.js';
 import { along, dist, edges, inside, isDoor, doorEdges, key, onFloor, parseEdge, sides, waterAt, xy } from './plan.js';
+import { floorBeside, onPiece, partEdges } from './slants.js';
 import { loop, noise, scatter, shores, soften, wobble } from './planart.js';
 
 const U = UNIT;
@@ -32,7 +33,27 @@ export function bricks(plan) {
   let d = '';
   const rock = (p) => !onFloor(plan, p);
   const doors = new Set([...plan.walls].flatMap(([edge, wall]) => (isDoor(wall) ? doorEdges(edge, wall) : [])));
+  const torn = partEdges(plan);
+  for (const s of plan.slants) {
+    const sideOf = floorBeside(plan, s);
+    if (s.open || sideOf[0] === sideOf[1]) continue;
+    const dir = sideOf[0] ? -1 : 1;
+    const long = dist(s.a, s.b);
+    const next = scatter(Math.round(s.a[0] + s.b[0]), Math.round(s.a[1] + s.b[1]), 17);
+    for (const [n, by] of COURSES.entries()) {
+      const count = Math.round(long / 0.1);
+      const ok = (t) => [...s.gaps, ...s.doors.map((d) => d.at)].every((g) => Math.abs(g - t) * long > 0.5) && rock(onPiece(s, t, dir * by));
+      const skip = n ? next() * 0.7 : 9;
+      for (let i = 0; i < count; i += 1) {
+        const [a, b] = [i / count, (i + 1) / count];
+        if (!ok(a + 0.02) || !ok(b - 0.02) || (a > skip && a < skip + 0.3)) continue;
+        d += line([onPiece(s, a, dir * by), onPiece(s, b, dir * by)]);
+        if (i % 3 === (n ? 1 : 0)) d += line([onPiece(s, a, dir * (n ? COURSES[0] : 0.06)), onPiece(s, a, dir * by)]);
+      }
+    }
+  }
   for (const edge of plan.walls.keys()) {
+    if (torn.has(edge)) continue;
     const floored = sides(edge).map((c) => plan.floor.has(c));
     if (floored[0] === floored[1] || doors.has(edge)) continue;
     const parsed = parseEdge(edge);
@@ -108,7 +129,7 @@ export function stipple(plan) {
   const M = 2;                                   // and stones
   const column = plan.caves.some((c) => c.what === 'rock');
   for (const square of squares) {
-    if (plan.floor.has(square) && !column) continue;
+    if (plan.floor.has(square) && !plan.parts.has(square) && !column) continue;
     const [x, y] = xy(square);
     const walls = [];
     for (let a = -2; a <= 2; a += 1) for (let b = -2; b <= 2; b += 1) walls.push(...(near.get(key(x + a, y + b)) ?? []));

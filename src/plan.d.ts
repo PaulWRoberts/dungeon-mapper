@@ -15,16 +15,30 @@ export interface Door { name: DoorName; width?: number; flip?: boolean; trapped?
 /** A plain wall, or a door standing in one. A wide door is held by its first edge. */
 export type Wall = 1 | Door;
 
+/** One straight piece of a wall that runs at a slant, between two corners of the grid. */
+export interface Slant {
+  a: Point;
+  b: Point;
+  /** Openings a square wide: how far along each is, 0 to 1. */
+  gaps: number[];
+  doors: (Door & { at: number })[];
+  /** No wall, only the edge of the floor. */
+  open: boolean;
+  /** The squares that were floor before it cut a corner off. */
+  was: Point[] | null;
+}
+
 /** A free outline: a cave, a round room, a straight-sided passage, or a column of rock in a floor. */
 export interface Cave {
   what: 'cave' | 'round' | 'passage' | 'rock';
   points: Point[];
   /** Where the edge is open. */
   gaps: Point[];
-  doors: (Door & { x: number; y: number })[];
+  /** With a `turn`, in degrees, one stands across a passage instead of in its edge. */
+  doors: (Door & { x: number; y: number; turn?: number })[];
 }
-/** A pool's outline, or the middle of a stream `width` squares wide. */
-export interface Water { what: 'pool' | 'stream'; points: Point[]; width?: number }
+/** A pool's outline, or the middle of a stream `width` squares wide. A `straight` one is a channel, cut square at its ends. */
+export interface Water { what: 'pool' | 'stream'; points: Point[]; width?: number; straight?: boolean }
 export interface Stamp {
   name: StampName;
   /** Its middle. */
@@ -33,7 +47,7 @@ export interface Stamp {
   /** Squares across and along, before it is turned. */
   width?: number;
   length?: number;
-  /** Degrees: 0, 90, 180 or 270. */
+  /** Whole degrees. */
   turn?: number;
   /** Stairs go up; a trap door is in the ceiling. */
   flip?: boolean;
@@ -47,6 +61,9 @@ export interface Pen { points: number[]; line: Point[] }
 export interface Plan {
   floor: Set<Cell>;
   walls: Map<Edge, Wall>;
+  slants: Slant[];
+  /** Squares only partly floor, and the outline of the part that is. They are in `floor` too. */
+  parts: Map<Cell, Point[]>;
   caves: Cave[];
   water: Water[];
   stamps: Stamp[];
@@ -55,11 +72,14 @@ export interface Plan {
 }
 
 interface Kept { id?: string }
-/** What a plan is stored as: plain JSON, in whole units (20 to a square). */
+/** What a plan is stored as: plain JSON, in whole units (20 to a square), or thousandths
+ *  along a slanted wall (`gaps`, `at`) and inside a square (a part's `points`). */
 export type Shape = Kept & (
   | { kind: 'tile'; x: number; y: number; floor: string; across: string; down: string }
-  | { kind: 'cave'; what: Cave['what']; points: number[]; gaps?: number[]; doors?: (Door & { x: number; y: number })[] }
-  | { kind: 'water'; what: Water['what']; points: number[]; width: number }
+  | { kind: 'slant'; points: number[]; gaps?: number[]; doors?: (Door & { at: number })[]; open?: boolean; was?: number[] }
+  | { kind: 'part'; x: number; y: number; points: number[] }
+  | { kind: 'cave'; what: Cave['what']; points: number[]; gaps?: number[]; doors?: (Door & { x: number; y: number; turn?: number })[] }
+  | { kind: 'water'; what: Water['what']; points: number[]; width: number; straight?: boolean }
   | ({ kind: 'stamp' } & Stamp)
   | { kind: 'label'; x: number; y: number; text: string }
   | { kind: 'pen'; points: number[] });
@@ -132,6 +152,8 @@ export function tidy(plan: Plan): Plan;
 // ── outlines ──
 export function round(box: Box): Cave;
 export function strip(a: Point, b: Point, width: number, before?: number, after?: number): Cave;
+/** The points along a straight-sided outline, from its corners. */
+export function sided(corners: Point[]): Point[];
 export function stripWidth(cave: Pick<Cave, 'points'>): number;
 export function cut(cave: Cave, box: Box): Cave[];
 export function cutWater(water: Water, box: Box): Water[];

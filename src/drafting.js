@@ -11,9 +11,10 @@
 
 import {
   DOORS, area, build, cellsIn, clearCaves, copy, cut, cutWater, dig, dist, doorEdges, doorOn, edges, even, fill, hall, inside, isDoor,
-  key, near, onCave, onFloor, onPaper, parseEdge, pull, reshape, ring, roomOf, round, boxAround, ser, shift, sides, space, stampAt, stampBox,
+  key, middle, near, onCave, onFloor, onPaper, parseEdge, pull, reshape, ring, roomOf, round, boxAround, ser, shift, sided, sides, space, stampAt, stampBox,
   stretch, strip, tidy, waterAt, xy, BOX,
 } from './plan.js';
+import { buildSlants, cornerOf, cutCorner, cutFrom, floorBeside, nearSlant, pieces, rubSlant, samePiece, seat } from './slants.js';
 import { STAMP_NAMES, TRAPPABLE, WIDEST_DOOR, TURNED } from './stamps.js';
 
 /** A move shorter than this (in squares) is a tap. */
@@ -53,7 +54,7 @@ export function boxOptions(plan, box, { feet = 10, slant = null } = {}) {
   const [x, y] = around(box);
   const all = cellsIn(box);
   const inBox = new Set(all.map((c) => key(...c)));
-  const fresh = all.filter((c) => !plan.floor.has(key(...c)));
+  const fresh = all.filter((c) => !plan.floor.has(key(...c)) || plan.parts.has(key(...c)));
   const isNew = new Set(fresh.map((c) => key(...c)));
   const some = all.length > fresh.length;
   const outline = ring(box);
@@ -175,10 +176,93 @@ export function boxOptions(plan, box, { feet = 10, slant = null } = {}) {
     } });
   }
   if (!one && Math.min(w, h) < 4 && Math.max(w, h) >= 2 * Math.min(w, h)) out.push({ name: 'Wide passage', apply: passage });
-  if (slant && Math.min(w, h) > 2 && slant.some((c) => plan.floor.has(key(...c)) || edges(...c).some(([, beyond]) => plan.floor.has(beyond)))) {
-    out.push({ name: 'Slanted passage', apply: (t) => { t.caves.push(reaching(plan, slant[0], slant[1], 1)); clearCaves(t); } });
-  }
+  if (slant && Math.min(w, h) > 1) out.splice(1, 0, diagonalOption(plan, slant[0], slant[1], [out[0]], feet));
   return out;
+}
+
+// ── a passage at a slant ──────────────────────────────────────────────────
+
+const PLAIN = { width: 1, shut: false, door: null };
+
+/** A passage straight between two squares, its sides run on to the walls it
+ *  meets: {cave, joined (it reaches a floor)}. `shut`: its loose ends are
+ *  closed; `door`: the door standing at the end it is joined by. */
+function diagonal(plan, a, b, { width, shut, door: hung }) {
+  const [p, q] = [[a[0] + 0.5, a[1] + 0.5], [b[0] + 0.5, b[1] + 0.5]];
+  const length = dist(p, q) || 1;
+  const [ux, uy] = [(q[0] - p[0]) / length, (q[1] - p[1]) / length];
+  const at = (d, side) => [p[0] + ux * d - uy * side, p[1] + uy * d + ux * side];
+  const half = length / 2;
+  // from the middle out one way: how far each side goes before it is over floor
+  const run = (dir) => {
+    const reaches = (side, most) => { for (let d = 0.3; d <= half + most; d += 0.02) if (onFloor(plan, at(half + dir * d, side))) return d; return null; };
+    const ends = [1, -1].map((side) => reaches(side * 0.49 * width, 0.5 + 1.15 * width));
+    const [ex, ey] = dir < 0 ? p : q;
+    const beside = [-1, 0, 1].some((i) => [-1, 0, 1].some((j) => onFloor(plan, [ex + i, ey + j])));
+    const mid = reaches(0, beside ? 1.25 : 0.8);
+    if (mid === null && !(beside && ends.some((d) => d !== null))) return { meets: false, to: [half + 0.5, half + 0.5] };
+    const least = Math.max(...ends.filter((d) => d !== null), mid ?? 0);
+    return { meets: true, to: ends.map((d) => (d ?? least) + 0.12) };
+  };
+  const [back, on] = [run(-1), run(1)];
+  const h = width / 2;
+  const corners = [at(half - back.to[0], h), at(half + on.to[0], h), at(half + on.to[1], -h), at(half - back.to[1], -h)];
+  const gaps = [];
+  if (!back.meets && !shut) gaps.push(at(-0.5, 0));
+  if (!on.meets && !shut) gaps.push(at(length + 0.5, 0));
+  const doors = [];
+  if (hung) {
+    const [end, dir] = back.meets ? [back, -1] : [on, 1];
+    const [x, y] = at(half + dir * Math.max(0, Math.min(...end.to) - 0.35), 0);
+    doors.push({ ...hung, x, y, turn: Math.round((Math.atan2(ux, -uy) * 180) / Math.PI) });
+  }
+  return { cave: { what: 'passage', points: sided(corners), gaps, doors }, joined: back.meets || on.meets };
+}
+
+/** Where a slanted passage would start beside a room but run on past its
+ *  corner: the end square is dug whole and opened to the room, [square, edge]. */
+function landings(plan, a, b) {
+  const l = dist(a, b) || 1;
+  return [[a, -1], [b, 1]].flatMap(([c, dir]) => {
+    const mid = [c[0] + 0.5, c[1] + 0.5];
+    const [ux, uy] = [((b[0] - a[0]) / l) * dir, ((b[1] - a[1]) / l) * dir];
+    if (onFloor(plan, mid)) return [];
+    for (let d = 0.3; d <= 1.25; d += 0.02) if (onFloor(plan, [mid[0] + ux * d, mid[1] + uy * d])) return [];
+    const beside = edges(...c).filter(([, beyond]) => plan.floor.has(beyond)).map(([edge, beyond]) => {
+      const [x, y] = xy(beyond);
+      return { edge, ahead: (x - c[0]) * ux + (y - c[1]) * uy };
+    }).filter((e) => e.ahead > 0.1).sort((p, q) => q.ahead - p.ahead);
+    return beside.length ? [[c, beside[0].edge]] : [];
+  });
+}
+
+const layDiagonal = (plan, a, b, how = PLAIN) => (t) => {
+  for (const [c, edge] of landings(plan, a, b)) { dig(t, [c]); t.walls.delete(edge); }
+  const { cave } = diagonal(t, a, b, how);
+  // an open end beside it is shut: the new passage opens it where they meet
+  const hits = (p) => inside(p, cave.points) || cave.points.some((q) => dist(p, q) < 0.75);
+  for (const c of t.floor) for (const [edge, beyond] of edges(...xy(c))) {
+    if (t.floor.has(beyond) || t.walls.has(edge)) continue;
+    const [way, x, y] = parseEdge(edge);
+    if (hits(middle(edge)) || [0.1, 0.9].some((s) => inside(way === 'h' ? [x + s, y] : [x, y + s], cave.points))) t.walls.set(edge, 1);
+  }
+  for (const c of t.caves) c.gaps = c.gaps.filter((g) => !hits(g));
+  t.caves.push(cave);
+  clearCaves(t);
+};
+
+/** The slanted passage as a choice, with its own switches once picked.
+ *  `others`: the choices to offer before it. */
+function diagonalOption(plan, a, b, others, feet) {
+  const met = diagonal(plan, a, b, PLAIN).joined || landings(plan, a, b).length > 0;
+  const make = (how) => ({ name: 'Diagonal passage', apply: layDiagonal(plan, a, b, how), more: () => {
+    const flip = (name, on, change) => ({ ...make({ ...how, ...change }), name, on });
+    return offer(plan, [...others, make(how),
+      flip(met ? 'Door' : 'Door at the end', Boolean(how.door), { door: how.door ? null : door('door') }),
+      flip(`${feet / 2}′ wide`, how.width === 0.5, { width: how.width === 0.5 ? 1 : 0.5 }),
+      flip(met ? 'Far end closed' : 'Both ends closed', how.shut, { shut: !how.shut })], others.length);
+  } });
+  return make(PLAIN);
 }
 
 /** A straight-sided passage between two squares, reaching over the wall of
@@ -270,6 +354,34 @@ function wallOptions(plan, edge, want = null, list = [edge]) {
   return offer(plan, list2, plan.walls.has(edge) ? 0 : 1);
 }
 
+/** The choices for a place on a slanted wall. */
+function slantOptions(plan, { i, t: along }, want = null) {
+  const here = plan.slants[i];
+  const hereIn = (list) => list.find((v) => Math.abs((v.at ?? v) - spot) * dist(here.a, here.b) <= 0.9);
+  const spot = seat(here, along);
+  const old = hereIn(here.doors) ?? null;
+  const at = old?.at ?? hereIn(here.gaps) ?? spot;
+  const put = (what) => (t) => {
+    const s = t.slants[i];
+    s.open = false;
+    s.gaps = s.gaps.filter((g) => !hereIn([g]));
+    s.doors = s.doors.filter((d) => !hereIn([d]));
+    if (what === 'gap') s.gaps.push(at); else if (what) s.doors.push({ ...what, at });
+  };
+  const names = want ? [want.name] : [...new Set(['door', 'secret_door', 'locked_door', ...(old ? [old.name] : [])])];
+  const choose = (what) => {
+    const list = [{ name: floorBeside(plan, here).every(Boolean) ? 'Opening' : 'Way out', apply: put('gap') },
+      ...names.map((n) => { const d = what?.name === n ? what : door(n); return { name: STAMP_NAMES[n], apply: put(d), more: () => choose(d) }; }),
+      { name: 'Plain wall', apply: put(null) }];
+    if (cutFrom(plan, here)) list.push({ name: 'Square the corner', apply: (t) => rubSlant(t, here) });
+    if (what?.name === 'one_way_door') list.push({ name: 'Other way', on: what.flip, apply: put({ ...what, flip: !what.flip }), more: () => choose({ ...what, flip: !what.flip }) });
+    if (what && TRAPPABLE.has(what.name)) list.push({ name: 'Trapped', on: what.trapped, apply: put({ ...what, trapped: !what.trapped }), more: () => choose({ ...what, trapped: !what.trapped }) });
+    return offer(plan, list, what ? names.indexOf(what.name) + 1 : 0);
+  };
+  if (want) return choose(door(want.name, { flip: want.flip, trapped: old?.name === want.name && old.trapped }));
+  return choose(old ? door(old.name, { flip: old.flip, trapped: old.trapped }) : hereIn(here.gaps) !== undefined ? door('door') : null);
+}
+
 /** The choices for a place on a cave's edge. */
 function caveEdgeOptions(plan, { cave, at }, want = null) {
   const close = (p) => dist(Array.isArray(p) ? p : [p.x, p.y], at) <= 0.6;
@@ -355,8 +467,86 @@ export function stampOptions(plan, what, box, standing = -1) {
 
 const standingOptions = (plan, i) => {
   const { name, turn, flip, trapped } = plan.stamps[i];
+  if ((turn ?? 0) % 90) return slantStampOptions(plan, plan.stamps[i], null, { standing: i });
   return stampOptions(plan, { name, turn, flip, trapped }, stampBox(plan.stamps[i]), i);
 };
+
+// ── stamps and water at a slant ───────────────────────────────────────────
+
+/** The straight-sided passage a point is in, for keeping to: {along(point):
+ *  the point on its middle line beside this one, way: the way it runs,
+ *  width}, or null. */
+function passageAt(plan, p) {
+  const c = plan.caves.findLast((o) => o.what === 'passage' && inside(p, o.points));
+  if (!c || plan.floor.has(key(...cellAt(p)))) return null;
+  const l = dist(c.points[0], c.points[1]) || 1;
+  const [ux, uy] = [0, 1].map((i) => (c.points[1][i] - c.points[0][i]) / l);
+  const reach = (list) => [Math.min(...list), Math.max(...list)];
+  const [first, last] = reach(c.points.map(([x, y]) => x * ux + y * uy));
+  const [left, right] = reach(c.points.map(([x, y]) => y * ux - x * uy));
+  const mid = (left + right) / 2;
+  const along = ([x, y]) => {
+    const d = Math.max(first + 0.5, Math.min(last - 0.5, x * ux + y * uy));
+    return [d * ux - mid * uy, d * uy + mid * ux];
+  };
+  return { along, way: [ux, uy], width: Math.max(0.25, right - left) };
+}
+
+/** The line a slanted thing runs along, from a drag: {a, b, way, width,
+ *  held (it keeps to a passage)}, or null. */
+function slantLine(plan, from, to) {
+  const held = passageAt(plan, from);
+  if (held) {
+    const [a, b] = [held.along(from), held.along(to)];
+    const back = (b[0] - a[0]) * held.way[0] + (b[1] - a[1]) * held.way[1] < 0;
+    return { a, b, way: back ? held.way.map((v) => -v) : held.way, width: held.width, held: true };
+  }
+  const [a, b] = [cellAt(from), cellAt(to)].map(([x, y]) => [x + 0.5, y + 0.5]);
+  const l = dist(a, b);
+  return l ? { a, b, way: [(b[0] - a[0]) / l, (b[1] - a[1]) / l], width: 1, held: false } : null;
+}
+
+/** The choices for a stamp that stands at a slant, along `line` or already
+ *  `standing`. `square`: the choices with it square to the grid instead. */
+function slantStampOptions(plan, what, line, { square = null, standing = -1 } = {}) {
+  const laid = () => {
+    const { a, b, way, width } = line;
+    const turn = (Math.round((Math.atan2(way[0], -way[1]) * 180) / Math.PI) + 360) % 360;
+    return { ...what, turn, x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, width, length: Math.max(1, dist(a, b) + 1) };
+  };
+  const base = standing >= 0 ? what : laid();
+  const on = (stamp) => (t) => {
+    if (standing >= 0) { t.stamps[standing] = stamp; return; }
+    const { a, b } = line;
+    const steps = Math.ceil(dist(a, b) / 0.25) || 1;
+    const floored = Array.from({ length: steps + 1 }, (_, i) => [0, 1].map((k) => a[k] + ((b[k] - a[k]) * i) / steps)).every((p) => onFloor(t, p));
+    if (!floored) layDiagonal(t, cellAt(a), cellAt(b))(t);
+    t.stamps = t.stamps.filter((s) => dist([s.x, s.y], [base.x, base.y]) > 0.6);
+    t.stamps.push(stamp);
+  };
+  const choose = (stamp) => {
+    const stairs = stamp.name.endsWith('stairs');
+    const again = (change, name, isOn) => ({ name, on: isOn, apply: on({ ...stamp, ...change }), more: () => choose({ ...stamp, ...change }) });
+    const list = stairs ? [again({ flip: false }, 'Going down'), again({ flip: true }, 'Going up')] : [again({}, STAMP_NAMES[stamp.name])];
+    list.push(again({ turn: (stamp.turn + 180) % 360 }, 'Turn round', false));
+    if (TRAPPABLE.has(stamp.name)) list.push(again({ trapped: !stamp.trapped }, 'Trapped', Boolean(stamp.trapped)));
+    if (square) {
+      const found = square();
+      list.push({ name: 'Square to the grid', apply: (t) => { Object.assign(t, copy(found.options[found.picked].plan)); }, more: square });
+    }
+    if (standing >= 0) list.push({ name: 'Remove', apply: (t) => { t.stamps.splice(standing, 1); } });
+    return offer(plan, list, stairs && stamp.flip ? 1 : 0);
+  };
+  return choose({ flip: false, trapped: false, ...base });
+}
+
+/** The middle line of a channel cut straight from a to b, half a square past each. */
+function channel({ a, b }) {
+  const l = dist(a, b);
+  const [ux, uy] = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
+  const n = Math.ceil((l + 1) / 0.25);
+  return Array.from({ length: n + 1 }, (_, i) => { const d = ((l + 1) * i) / n - 0.5; return [a[0] + ux * d, a[1] + uy * d]; });
+}
 
 /** What a tap with the Floor or Wall tool opens: a stamp's choices, a
  *  wall's, a cave edge's or a pillar's; null on plain floor or paper. */
@@ -364,12 +554,15 @@ export function tapOptions(plan, p) {
   const c = cellAt(p);
   const at = key(...c);
   const stamp = stampAt(plan, p);
-  if (stamp >= 0 && Math.hypot(p[0] - c[0] - 0.5, p[1] - c[1] - 0.5) < 0.42) return standingOptions(plan, stamp);
+  const slanted = stamp >= 0 && (plan.stamps[stamp].turn ?? 0) % 90;
+  if (stamp >= 0 && (slanted || Math.hypot(p[0] - c[0] - 0.5, p[1] - c[1] - 0.5) < 0.42)) return standingOptions(plan, stamp);
   if (!plan.floor.has(at) && !onFloor(plan, p) && edges(...c).every(([, beyond]) => plan.floor.has(beyond))) {
     return offer(plan, [{ name: 'Pillar', apply: () => {} },
       { name: 'Remove pillar', apply: (t) => { t.floor.add(at); for (const [edge] of edges(...c)) t.walls.delete(edge); } }]);
   }
   // from the rock's side a wall is only its line: a tap there can be a new square
+  const slant = nearSlant(plan, p, 0.36);
+  if (slant) return slantOptions(plan, slant);
   const edge = near(p, holdsDoor(plan), plan.floor.has(at) ? 0.45 : 0.3);
   if (edge) return wallOptions(plan, edge);
   const cave = onCave(plan, p, onFloor(plan, p) ? 0.5 : 0.3);
@@ -381,7 +574,7 @@ export function tapOptions(plan, p) {
 const NOTES = {
   floor: 'Drag to make floor, or tap for one square. Tap a wall for a way out or a door.',
   cave: 'Draw a loop round the edge of the cave.',
-  wall: 'Drag along the grid to build a wall.',
+  wall: 'Drag along the grid, or straight across it, to build a wall.',
   water: 'Draw round a pool, or along a stream.',
   door: 'Doors go on a wall, or across a passage.',
   move: 'Start on a wall, a stamp or a label, or inside a room.',
@@ -391,9 +584,11 @@ const NOTES = {
 export class Stroke {
   /** `tool`: floor, cave, wall, water, stamp, erase or move; `stamp`: the
    *  stamp chosen; `lean`: the way the pointer was going as it came down
-   *  ([dx, dy] in squares); `feet`: a square's side. */
-  constructor(plan, tool, from, { stamp = 'door', lean = null, feet = 10, labelBox = () => [0, 0, 0, 0] } = {}) {
-    Object.assign(this, { plan, tool, from, stamp, lean, feet, labelBox });
+   *  ([dx, dy] in squares); `feet`: a square's side; `diagonal`: read
+   *  the stroke at a slant first, as an editor's shortcut key asks (it may
+   *  change while the pointer is down). */
+  constructor(plan, tool, from, { stamp = 'door', lean = null, feet = 10, diagonal: slanted = false, labelBox = () => [0, 0, 0, 0] } = {}) {
+    Object.assign(this, { diagonal: slanted, plan, tool, from, stamp, lean, feet, labelBox });
     this.at = from;
     this.trail = [from];
     this.far = 0;
@@ -414,9 +609,9 @@ export class Stroke {
     if (this.tool === 'erase') this.#rub(p);
   }
 
-  /** What to draw while the pointer is down: {plan, box, red, edges,
+  /** What to draw while the pointer is down: {plan, box, red, path,
    *  trail}: the plan as it would be, a box of squares to mark (in red when
-   *  it is being taken away), edges to mark, and the line drawn so far. */
+   *  it is being taken away), the corners a wall runs through, and the line drawn so far. */
   shows() {
     const { tool } = this;
     if (tool === 'stamp') {
@@ -424,11 +619,11 @@ export class Stroke {
       return found ? { plan: found.options[found.picked].plan, box: this.stampBox } : {};
     }
     const list = this.#list();
-    const apply = list?.[0]?.apply;
+    const apply = list?.[list.picked ?? 0]?.apply;
     const plan = apply && !(this.tapped && (tool === 'wall' || tool === 'move')) ? this.#with(apply) : null;
     if (tool === 'floor') return { plan, box: this.box, size: true };
     if (tool === 'erase') return { plan, box: this.rubbed || this.lifted ? null : [cellAt(this.from), cellAt(this.at)], red: true };
-    if (tool === 'wall') return { plan, edges: this.#wallEdges() };
+    if (tool === 'wall') return { plan, path: list?.path ?? this.path };
     if (tool === 'cave' || tool === 'water') return { plan: tool === 'water' ? plan : null, trail: this.trail };
     return { plan };
   }
@@ -451,7 +646,10 @@ export class Stroke {
     const list = this.#list();
     if (!list?.length) return nothing(tool === 'move' && this.held ? NOTES.full : NOTES[tool] ?? '');
     const found = offer(plan, list, list.picked ?? 0);
-    return found.options.length ? found : nothing(NOTES.full);
+    if (!found.options.length) return nothing(NOTES.full);
+    // asked for, a slanted reading offers its own switches at once
+    const { more } = found.options[found.picked];
+    return this.diagonal && more ? more() : found;
   }
 
   #with(apply) {
@@ -461,7 +659,11 @@ export class Stroke {
 
   #list() {
     switch (this.tool) {
-      case 'floor': return boxOptions(this.plan, this.box, { feet: this.feet, slant: [cellAt(this.from), cellAt(this.at)] });
+      case 'floor': {
+        const list = boxOptions(this.plan, this.box, { feet: this.feet, slant: [this.box[0], this.box[1]] });
+        if (this.diagonal) list.picked = Math.max(0, list.findIndex((o) => o.name === 'Diagonal passage'));
+        return list;
+      }
       case 'cave': return this.#cave();
       case 'wall': return this.#wall();
       case 'water': return this.#water();
@@ -521,7 +723,55 @@ export class Stroke {
     });
   }
 
+  /** The wall as one straight line across the grid, when it was dragged like
+   *  one: its two ends, else null. */
+  #straight() {
+    const [a, b] = [corner(this.from), corner(this.at)];
+    const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+    if (!dx || !dy) return null;
+    const stray = (p) => Math.abs((p[0] - a[0]) * dy - (p[1] - a[1]) * dx) / Math.hypot(dx, dy);
+    return this.trail.every((p) => stray(p) < 0.75) ? [a, b] : null;
+  }
+
+  // Wall: dragged straight across the grid it runs at a slant, and dragged
+  // along the grid it follows it. A slanted one can cut off the corner behind
+  // it instead (with `diagonal`, that comes first), or keep to square corners.
   #wall() {
+    const { plan } = this;
+    const ends = this.#straight();
+    const grid = this.#gridWall();
+    if (!ends) return grid && Object.assign(grid, { path: this.path });
+    const lines = pieces(...ends);
+    const put = (t) => buildSlants(t, [], lines.map((s) => ({ ...s, gaps: [], doors: [] })));
+    // where an opening or a door goes: the middle of what is left of it
+    const fit = (t, what) => {
+      const left = t.slants.filter((s) => lines.some((o) => samePiece(o, s)));
+      const best = left.filter((s) => floorBeside(t, s).some(Boolean));
+      const s = (best.length ? best : left).at((best.length || left.length) >> 1);
+      if (!s) return false;
+      if (what) s.doors.push({ ...what, at: 0.5 }); else s.gaps.push(0.5);
+      return true;
+    };
+    const tried = copy(plan);
+    put(tried);
+    const shut = cornerOf(tried, lines);
+    const lead = [{ name: 'Diagonal wall', apply: put },
+      ...(shut ? [{ name: 'Cut the corner off', apply: (t) => { put(t); cutCorner(t, shut, lines); } }] : [])];
+    // an opening or a door goes in whichever of the two is picked
+    const slanted = (i = 0) => [...lead.map((o, n) => ({ ...o, more: () => offer(plan, slanted(n), n) })),
+      { name: 'With an opening', apply: (t) => { lead[i].apply(t); return fit(t); } },
+      { name: 'With a door', apply: (t) => { lead[i].apply(t); return fit(t, door('door')); } },
+      ...(grid ? [{ ...grid[0], name: 'Square corners', more: squared }] : [])];
+    // square, it offers its own opening and door, and the slanted wall again
+    const squared = () => {
+      const list = [...lead.map((o, i) => ({ ...o, more: () => offer(plan, slanted(i), i) })), ...grid.slice(1), { ...grid[0], name: 'Square corners' }];
+      return offer(plan, list, list.length - 1);
+    };
+    const first = this.diagonal && shut ? 1 : 0;
+    return Object.assign(slanted(first), { path: ends, picked: first });
+  }
+
+  #gridWall() {
     const list = this.#wallEdges();
     const fresh = list.filter((edge) => !this.plan.walls.has(edge));
     if (!fresh.length) return list.length ? [{ name: 'Wall', apply: () => {} }] : null;
@@ -538,12 +788,16 @@ export class Stroke {
     let length = 0;
     for (let i = 1; i < trail.length; i += 1) length += dist(trail[i], trail[i - 1]);
     if (length < 0.7) return null;
+    const line = slantLine(this.plan, trail[0], this.at);
+    const straight = line && dist(line.a, line.b) > 0.4 ? { what: 'stream', straight: true, width: line.width < 0.75 ? 0.5 : 1, points: channel(line) } : null;
+    if (this.diagonal && straight) return this.#waterOptions(straight);
     const loop = trail.length > 3 && area(trail) > 0.6 && dist(trail[0], trail.at(-1)) < Math.max(0.9, length * 0.3);
     const list = this.#waterOptions({ what: loop ? 'pool' : 'stream', points: even(trail, loop), width: 1 });
     if (trail.length > 3 && area(trail) > 0.6) {
       const other = loop ? { what: 'stream', points: even(trail, false), width: 1 } : { what: 'pool', points: even(trail), width: 1 };
       list.push({ name: loop ? 'Stream' : 'Pool', apply: (t) => { t.water.push(other); } });
     }
+    if (straight && !loop) list.splice(1, 0, { name: 'Straight channel', apply: (t) => { t.water.push(straight); }, more: () => offer(this.plan, this.#waterOptions(straight)) });
     return list;
   }
 
@@ -553,7 +807,7 @@ export class Stroke {
     if (water.what === 'pool') return [{ name: 'Pool', apply: put(water) }, ...gone];
     const widths = [1, 0.5, 2, 3];
     const list = [...widths.filter((w) => w === water.width), ...widths.filter((w) => w !== water.width)]
-      .map((width) => ({ name: `Stream ${width * this.feet}′ wide`, apply: put({ ...water, width }) }));
+      .map((width) => ({ name: `${water.straight ? 'Channel' : 'Stream'} ${width * this.feet}′ wide`, apply: put({ ...water, width }) }));
     return [...list, ...gone];
   }
 
@@ -562,6 +816,8 @@ export class Stroke {
     const { plan, stamp: name, at, from } = this;
     this.stampBox = null;
     if (DOORS.has(name)) {
+      const slant = nearSlant(plan, tapped ? at : from, 0.4);
+      if (slant) return slantOptions(plan, slant, { name, flip: false });
       const start = doorEdge(plan, tapped ? at : from);
       if (start) {
         const [way, x, y] = parseEdge(start);
@@ -591,12 +847,33 @@ export class Stroke {
       if (i >= 0 && plan.stamps[i].name === name) return standingOptions(plan, i);
       const c = cellAt(at);
       if (!onPaper(...c)) return null;
+      const held = TURNED.has(name) && passageAt(plan, at);
+      if (held) {
+        // on along it, the way the pointer was going
+        const a = held.along(at);
+        const back = this.lean && this.lean[0] * held.way[0] + this.lean[1] * held.way[1] < 0;
+        return slantStampOptions(plan, { name }, { a, b: a, way: back ? held.way.map((v) => -v) : held.way, width: held.width });
+      }
       const turn = TURNED.has(name) ? facing(plan, c, this.lean) : 0;
       return stampOptions(plan, { name, turn }, around([c, c]));
     }
-    this.stampBox = [cellAt(from), cellAt(at)];
+    const box = [cellAt(from), cellAt(at)];
     const turn = TURNED.has(name) ? quarter([at[0] - from[0], at[1] - from[1]]) : 0;
-    return stampOptions(plan, { name, turn }, around(this.stampBox));
+    const square = () => stampOptions(plan, { name, turn }, around(box));
+    const line = TURNED.has(name) ? slantLine(plan, from, at) : null;
+    if (line?.held) return slantStampOptions(plan, { name }, line);
+    const leans = line && box[0][0] !== box[1][0] && box[0][1] !== box[1][1];
+    const slanted = () => slantStampOptions(plan, { name }, line, { square });
+    if (leans && this.diagonal) return slanted();
+    this.stampBox = box;
+    const found = square();
+    if (!leans) return found;
+    // offered beside every other choice, whichever of them is picked
+    const first = slanted();
+    const option = { name: 'Diagonal', plan: first.options[first.picked].plan, more: slanted };
+    const beside = ({ options, picked, note }) => ({ picked: picked + 1, note,
+      options: [option, ...options.map((o) => ({ ...o, more: o.more && (() => beside(o.more())) }))] });
+    return beside(found);
   }
 
   // Erase: what the pointer comes down on says what goes. A label, a stamp
@@ -606,14 +883,14 @@ export class Stroke {
     const { plan, from } = this;
     this.labels = new Set();
     this.stamps = new Set();
-    const wall = near(from, (edge) => plan.walls.has(edge), 0.45);
+    const wall = near(from, (edge) => plan.walls.has(edge), 0.45) ?? (nearSlant(plan, from, 0.4) ? 'slant' : null);
     const label = this.#labelAt(from);
     const stamp = stampAt(plan, from);
     const centred = stamp >= 0 && (!wall || near(from, (edge) => plan.walls.has(edge), 0.12) == null);
     this.lifted = label >= 0 ? 'label' : centred ? 'stamp' : null;
     this.wet = !this.lifted && !wall ? waterAt(plan, from) : -1;
     const penned = plan.pens.some((pen) => this.#penHit(pen, from));
-    this.rubbed = !this.lifted && (wall || penned || (this.wet < 0 && onCave(plan, from))) ? { edges: new Set(), spots: [], pens: new Set() } : null;
+    this.rubbed = !this.lifted && (wall || penned || (this.wet < 0 && onCave(plan, from))) ? { edges: new Set(), slants: new Set(), spots: [], pens: new Set() } : null;
   }
 
   #labelAt(p) {
@@ -635,6 +912,8 @@ export class Stroke {
         if (label >= 0) this.labels.add(label);
         if (stamp >= 0) this.stamps.add(stamp);
       } else if (this.rubbed) {
+        const slant = nearSlant(plan, q, 0.4);
+        if (slant) { this.rubbed.slants.add(slant.i); continue; }
         const edge = near(q, (e) => plan.walls.has(e), 0.45);
         if (edge) for (const e of doorOn(plan, edge) ? doorEdges(...doorOn(plan, edge)) : [edge]) this.rubbed.edges.add(e);
         const cave = onCave(plan, q);
@@ -656,9 +935,10 @@ export class Stroke {
       return [{ name: what, apply: (t) => { t.labels = t.labels.filter((_, i) => !labels.has(i)); t.stamps = t.stamps.filter((_, i) => !stamps.has(i)); } }, floor];
     }
     if (this.rubbed) {
-      const { edges: gone, spots, pens } = this.rubbed;
+      const { edges: gone, slants, spots, pens } = this.rubbed;
       const rub = (t) => {
         for (const edge of gone) t.walls.delete(edge);
+        for (const i of slants) rubSlant(t, plan.slants[i]);
         t.pens = t.pens.filter((_, i) => !pens.has(i));
         for (const { cave, at } of spots) {
           const c = t.caves[cave];
@@ -667,10 +947,10 @@ export class Stroke {
         }
       };
       const doors = [...gone].filter((edge) => isDoor(plan.walls.get(edge)));
-      if (doors.length && [...gone].every((edge) => doorOn(plan, edge))) {
+      if (doors.length && !slants.size && [...gone].every((edge) => doorOn(plan, edge))) {
         return [{ name: 'Leave an opening', apply: rub }, { name: 'Leave plain wall', apply: (t) => { for (const edge of doors) undoor(t, edge); } }];
       }
-      return [{ name: gone.size || spots.length ? 'Erase wall' : 'Erase line', apply: rub }, floor];
+      return [{ name: gone.size || spots.length || slants.size ? 'Erase wall' : 'Erase line', apply: rub }, floor];
     }
     const list = [floor];
     const water = (t) => { t.water = t.water.flatMap((w, i) => (i === this.wet && this.tapped ? [] : cutWater(w, edge4))); };

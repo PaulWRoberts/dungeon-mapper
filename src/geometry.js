@@ -94,7 +94,8 @@ export function bounds(shape) {
     eachBit(shape.down, take(0, 1));
     return box && box.map((v, i) => (v + TILE * (i % 2 ? shape.y : shape.x)) * UNIT);
   }
-  if (shape.kind === 'pen' || shape.kind === 'cave' || shape.kind === 'water') {
+  if (shape.kind === 'part') return [shape.x, shape.y, shape.x + 1, shape.y + 1].map((v) => v * UNIT);
+  if (shape.kind === 'pen' || shape.kind === 'cave' || shape.kind === 'water' || shape.kind === 'slant') {
     const pts = unpack(shape.points);
     const xs = pts.map((p) => p[0]);
     const ys = pts.map((p) => p[1]);
@@ -102,9 +103,14 @@ export function bounds(shape) {
     return [Math.min(...xs) - pad, Math.min(...ys) - pad, Math.max(...xs) + pad, Math.max(...ys) + pad];
   }
   if (shape.kind === 'label') return labelBox(shape);
-  const level = (shape.turn ?? 0) % 180 === 0;
-  const [w, h] = [((level ? shape.width : shape.length) ?? 1) * UNIT / 2, ((level ? shape.length : shape.width) ?? 1) * UNIT / 2];
+  const [w, h] = turnedSize(shape).map((v) => (v * UNIT) / 2);
   return [shape.x - w, shape.y - h, shape.x + w, shape.y + h];
+}
+
+/** A stamp's size across and down once it is turned: the box round it, in squares. */
+export function turnedSize({ width = 1, length = 1, turn = 0 }) {
+  const [c, s] = [Math.cos, Math.sin].map((f) => Math.abs(f((turn * Math.PI) / 180))).map((v) => (v < 1e-9 ? 0 : v));
+  return [width * c + length * s, width * s + length * c];
 }
 
 /** The box a label's words cover: about 7 units a letter, on its baseline. */
