@@ -35,11 +35,16 @@ export const STYLES = {
   },
   crosshatch: {
     ...PLAIN, name: 'Crosshatch',
-    paper: '#f4f3ef', grid: '#dcdad3', gridMajor: '#8d8b85', ink: '#17150f', inkWidth: 2.6,
-    rock: '#bdbbb5', rockWidth: 27, rockOpacity: 0.85, rockEdge: 'hatch', floor: '#ffffff', floorGrid: 'hand', debris: true,
-    water: '#e3e8ea', label: '#17150f', labelHalo: '#ffffff',
+    paper: '#d9d0c0', grid: '#b3a790', gridMajor: '#7d725f', ink: '#17150f', inkWidth: 2.6,
+    rock: '#a89d8a', rockWidth: 27, rockOpacity: 0.85, rockEdge: 'hatch', floor: '#e6dfd1', floorGrid: 'hand', debris: true,
+    water: '#c3c9c4', label: '#17150f', labelHalo: '#e6dfd1',
     labelFont: { family: SANS, weight: 700, spacing: 0.04, size: 12.6 },
     titleFont: { family: SANS, weight: 800, caps: true, spacing: 0.14, size: 14 },
+    // one sheet of old paper: the floors lie on the same tile, let through a little lighter
+    textures: {
+      paper: { file: 'aged-paper.webp', size: 24 },
+      floor: { file: 'aged-paper.webp', size: 24, opacity: 0.6 },
+    },
   },
   stipple: {
     ...PLAIN, name: 'Stipple',
