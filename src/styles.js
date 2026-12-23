@@ -44,6 +44,7 @@ export const STYLES = {
     textures: {
       paper: { file: 'aged-paper.webp', size: 24 },
       floor: { file: 'aged-paper.webp', size: 24, opacity: 0.6 },
+      edges: { file: 'aged-edges.webp' },
     },
   },
   stipple: {

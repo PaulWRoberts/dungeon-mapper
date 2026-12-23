@@ -60,7 +60,9 @@ export interface Style {
   badges?: boolean;
   labelFont?: Font;
   titleFont?: Font;
-  textures?: { paper?: Texture; rock?: Texture; floor?: Texture; water?: Texture };
+  textures?: { paper?: Texture; rock?: Texture; floor?: Texture; water?: Texture;
+    /** Darkened edges: one picture stretched over the whole page by drawDungeonMap, under the ink. Its `size` isn't used. */
+    edges?: Texture };
 }
 
 export interface DrawOptions {
