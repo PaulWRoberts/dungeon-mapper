@@ -13,6 +13,7 @@ import { along, dist, edges, isDoor, key, middle, onFloor, parseEdge, sides, str
 import { boxed, inOutline } from './boxes.js';
 import { recall } from './memory.js';
 import { floorBeside, onPiece, partEdges, shore } from './slants.js';
+import { bodies, shoreOf } from './water.js';
 
 const U = UNIT;
 const n1 = (v) => Math.round(v * 10) / 10;
@@ -106,8 +107,9 @@ function runs(s) {
  * these last alone in `bare`),
  * `open` (edges of floor with no wall), `mouths` (squares of rock an open
  * edge looks out on), `caves` ([{d, what, gaps: [{x, y, r}]}], rock columns
- * apart in `rocks`), `water` ([{d, what, width, inside}], a straight channel's
- * with `rim`, its shore's longer line), `doors` and
+ * apart in `rocks`), `water` ([{d, what, width, inside}], a body each: waters
+ * that overlap are one `pool`, any island in it a loop of its own to fill
+ * `evenodd`; a straight channel's with `rim`, its shore's longer line), `doors` and
  * `stamps` (as stamps.js draws them, x and y in units). `hand` is a
  * style's `walls`: `hand` draws walls and shores as a pen would, a little
  * off true, and `carved` and `printed` only the natural ones.
@@ -207,11 +209,16 @@ export function planArt(given, walls = 'ruled') {
       doors.push({ ...d, turn: Math.round((Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI), x: c.points[at][0] * U, y: c.points[at][1] * U });
     }
   }
-  const water = plan.water.map((w) => ({
-    what: w.what, width: (w.width ?? 1) * U, inside: w.points.some((p) => onFloor(plan, p)),
-    d: w.what === 'pool' ? (hand ? handLoop(w.points, true) : loop(w.points)) : smoothPath((hand ? along(soften(w.points), 0.3).map((p) => wobble(p, 0.05)) : w.points).map((p) => p.map((v) => n1(v * U)))),
-    ...(w.straight && straightWater(w)),
-  }));
+  const water = bodies(plan).map(({ parts, inside }) => {
+    const waters = parts.map((i) => plan.water[i]);
+    const [w] = waters;
+    if (waters.length > 1 || w.what === 'pool') {
+      return { what: 'pool', width: U, inside, d: shoreOf(waters).map((points) => (hand ? handLoop(points, true) : loop(points))).join('') };
+    }
+    return { what: 'stream', width: (w.width ?? 1) * U, inside,
+      d: smoothPath((hand ? along(soften(w.points), 0.3).map((p) => wobble(p, 0.05)) : w.points).map((p) => p.map((v) => n1(v * U)))),
+      ...(w.straight && straightWater(w)) };
+  });
   return { floor: squares(plan.floor, plan.parts) + joins, rim, loose, bare, open, mouths: [...mouths].map(square).join(''), caves, rocks, water, doors,
     stamps: plan.stamps.map((s) => ({ ...s, x: s.x * U, y: s.y * U })) };
 }

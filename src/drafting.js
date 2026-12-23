@@ -15,6 +15,7 @@ import {
   stretch, strip, tidy, waterAt, xy, BOX,
 } from './plan.js';
 import { buildSlants, cornerOf, cutCorner, cutFrom, floorBeside, nearSlant, pieces, rubSlant, samePiece, seat } from './slants.js';
+import { bodyOf } from './water.js';
 import { STAMP_NAMES, TRAPPABLE, WIDEST_DOOR, TURNED } from './stamps.js';
 
 /** A move shorter than this (in squares) is a tap. */
@@ -471,7 +472,7 @@ const standingOptions = (plan, i) => {
   return stampOptions(plan, { name, turn, flip, trapped }, stampBox(plan.stamps[i]), i);
 };
 
-// ── stamps and water at a slant ───────────────────────────────────────────
+// ── stamps at a slant ───────────────────────────────────────────
 
 /** The straight-sided passage a point is in, for keeping to: {along(point):
  *  the point on its middle line beside this one, way: the way it runs,
@@ -538,14 +539,6 @@ function slantStampOptions(plan, what, line, { square = null, standing = -1 } = 
     return offer(plan, list, stairs && stamp.flip ? 1 : 0);
   };
   return choose({ flip: false, trapped: false, ...base });
-}
-
-/** The middle line of a channel cut straight from a to b, half a square past each. */
-function channel({ a, b }) {
-  const l = dist(a, b);
-  const [ux, uy] = [(b[0] - a[0]) / l, (b[1] - a[1]) / l];
-  const n = Math.ceil((l + 1) / 0.25);
-  return Array.from({ length: n + 1 }, (_, i) => { const d = ((l + 1) * i) / n - 0.5; return [a[0] + ux * d, a[1] + uy * d]; });
 }
 
 /** What a tap with the Floor or Wall tool opens: a stamp's choices, a
@@ -788,22 +781,20 @@ export class Stroke {
     let length = 0;
     for (let i = 1; i < trail.length; i += 1) length += dist(trail[i], trail[i - 1]);
     if (length < 0.7) return null;
-    const line = slantLine(this.plan, trail[0], this.at);
-    const straight = line && dist(line.a, line.b) > 0.4 ? { what: 'stream', straight: true, width: line.width < 0.75 ? 0.5 : 1, points: channel(line) } : null;
-    if (this.diagonal && straight) return this.#waterOptions(straight);
     const loop = trail.length > 3 && area(trail) > 0.6 && dist(trail[0], trail.at(-1)) < Math.max(0.9, length * 0.3);
     const list = this.#waterOptions({ what: loop ? 'pool' : 'stream', points: even(trail, loop), width: 1 });
     if (trail.length > 3 && area(trail) > 0.6) {
       const other = loop ? { what: 'stream', points: even(trail, false), width: 1 } : { what: 'pool', points: even(trail), width: 1 };
       list.push({ name: loop ? 'Stream' : 'Pool', apply: (t) => { t.water.push(other); } });
     }
-    if (straight && !loop) list.splice(1, 0, { name: 'Straight channel', apply: (t) => { t.water.push(straight); }, more: () => offer(this.plan, this.#waterOptions(straight)) });
     return list;
   }
 
   #waterOptions(water, standing = -1) {
     const put = (next) => (t) => { if (standing >= 0) t.water[standing] = next; else t.water.push(next); };
-    const gone = standing >= 0 ? [{ name: 'Remove', apply: (t) => { t.water.splice(standing, 1); } }] : [];
+    const body = standing >= 0 ? bodyOf(this.plan, standing) : [];
+    const gone = standing >= 0 ? [{ name: body.length > 1 ? 'Remove this part' : 'Remove', apply: (t) => { t.water.splice(standing, 1); } }] : [];
+    if (body.length > 1) gone.push({ name: 'Remove all of it', apply: (t) => { t.water = t.water.filter((_, i) => !body.includes(i)); } });
     if (water.what === 'pool') return [{ name: 'Pool', apply: put(water) }, ...gone];
     const widths = [1, 0.5, 2, 3];
     const list = [...widths.filter((w) => w === water.width), ...widths.filter((w) => w !== water.width)]
@@ -953,11 +944,13 @@ export class Stroke {
       return [{ name: gone.size || spots.length || slants.size ? 'Erase wall' : 'Erase line', apply: rub }, floor];
     }
     const list = [floor];
-    const water = (t) => { t.water = t.water.flatMap((w, i) => (i === this.wet && this.tapped ? [] : cutWater(w, edge4))); };
+    const body = this.wet >= 0 && this.tapped ? bodyOf(plan, this.wet) : [];
+    const lift = (gone) => (t) => { t.water = t.water.flatMap((w, i) => (gone.includes(i) ? [] : cutWater(w, edge4))); };
+    const water = lift(body);
     const inBox = new Set(cells.map((c) => key(...c)));
     const walls = [...plan.walls.keys()].filter((edge) => sides(edge).every((c) => inBox.has(c)));
     if (walls.length) list.push({ name: 'Just the walls in it', apply: (t) => { for (const edge of walls) t.walls.delete(edge); } });
-    if (this.wet >= 0) list.unshift({ name: 'Erase water', apply: water });
+    if (this.wet >= 0) list.unshift({ name: 'Erase water', apply: water }, ...(body.length > 1 ? [{ name: 'Just this part', apply: (t) => { t.water.splice(this.wet, 1); } }] : []));
     else if (plan.water.length) list.push({ name: 'Just the water', apply: water });
     const old = cells.map((c) => key(...c)).filter((c) => plan.floor.has(c));
     const biggest = old.map((c) => roomOf(plan, c)).sort((a, b) => b.size - a.size)[0];
@@ -1000,7 +993,11 @@ export class Stroke {
     switch (held.what) {
       case 'label': return moved((t) => { t.labels[held.i].x += mx; t.labels[held.i].y += my; });
       case 'stamp': return moved((t) => { t.stamps[held.i].x += dx; t.stamps[held.i].y += dy; });
-      case 'water': return moved((t) => carry(t.water[held.i].points));
+      case 'water': {
+        const body = bodyOf(plan, held.i);
+        return [...moved((t) => { for (const i of body) carry(t.water[i].points); }),
+          ...(body.length > 1 ? [{ name: 'Just this part', apply: (t) => carry(t.water[held.i].points) }] : [])];
+      }
       case 'cave': return moved((t) => {
         const c = t.caves[held.i];
         // built rooms keep to the grid
