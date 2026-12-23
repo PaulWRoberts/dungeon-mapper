@@ -1,0 +1,28 @@
+{
+  "name": "dungeon-mapper",
+  "version": "0.1.0",
+  "description": "Draws old-school dungeon maps as SVG, and turns the strokes of a pointer into rooms, passages, doors and caves. Five styles, no dependencies; runs in the browser and in Node.",
+  "keywords": ["dungeon", "map", "mapper", "map-editor", "graph-paper", "svg", "ttrpg", "rpg", "crosshatch"],
+  "license": "MIT",
+  "author": "Paul Roberts",
+  "repository": { "type": "git", "url": "git+https://github.com/PaulWRoberts/dungeon-mapper.git" },
+  "homepage": "https://github.com/PaulWRoberts/dungeon-mapper#readme",
+  "bugs": "https://github.com/PaulWRoberts/dungeon-mapper/issues",
+  "type": "module",
+  "sideEffects": false,
+  "types": "./src/index.d.ts",
+  "exports": {
+    ".": { "types": "./src/index.d.ts", "default": "./src/index.js" },
+    "./plan": { "types": "./src/plan.d.ts", "default": "./src/plan.js" },
+    "./drafting": { "types": "./src/drafting.d.ts", "default": "./src/drafting.js" },
+    "./geometry": { "types": "./src/geometry.d.ts", "default": "./src/geometry.js" },
+    "./textures/*": "./textures/*",
+    "./package.json": "./package.json"
+  },
+  "files": ["src", "textures"],
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "example": "node examples/draw.mjs"
+  }
+}

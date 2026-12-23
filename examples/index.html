@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>dungeon-mapper: a small editor</title>
+<!-- Serve the repository's folder and open /examples/, for example with
+     `python3 -m http.server`. Modules don't load from file://. -->
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans+SC:wght@700;800&family=IM+Fell+English:ital@0;1&family=IM+Fell+English+SC&display=swap">
+<style>
+  body { margin: 0; font: 16px/1.4 system-ui, sans-serif; background: #e9e6df; color: #222; }
+  .bar { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; align-items: center; }
+  button, select { font: inherit; min-height: 36px; padding: 0 12px; border: 1px solid #aaa49a; border-radius: 5px; background: #fff; color: inherit; }
+  button[aria-pressed="true"] { background: #2d3a4a; border-color: #2d3a4a; color: #fff; }
+  #readings { min-height: 36px; }
+  #map { overflow: auto; padding: 0 8px 8px; }
+  #map svg { display: block; touch-action: none; cursor: crosshair; }
+</style>
+</head>
+<body>
+<div class="bar" id="tools" role="group" aria-label="Tools"></div>
+<div class="bar">
+  <label>Stamp <select id="stamp"></select></label>
+  <label>Style <select id="style"></select></label>
+  <button type="button" id="undo">Undo</button>
+  <button type="button" id="clear">Clear</button>
+</div>
+<div class="bar" id="readings" role="group" aria-label="What you drew"></div>
+<div id="map"></div>
+
+<script type="module">
+  import { drawDungeonMap, STAMP_NAMES, STYLES } from '../src/index.js';
+  import { Stroke } from '../src/drafting.js';
+  import { empty, fromShapes, toShapes } from '../src/plan.js';
+
+  const $ = (id) => document.getElementById(id);
+  const KEY = 'dungeon-mapper-example';
+  let plan = fromShapes(JSON.parse(localStorage.getItem(KEY) ?? '[]'));
+  let past = [];                 // earlier plans, for Undo
+  let tool = 'floor';
+  let stroke = null;
+  let map = null;
+
+  const HINTS = {
+    floor: 'Drag out a room, or a passage one square wide. Tap a wall for a door.',
+    cave: 'Draw round the edge of a cave.', wall: 'Drag along the grid.', water: 'Draw round a pool, or along a stream.',
+    stamp: 'Tap a square, or drag to size. Doors go on walls.', erase: 'Rub over a wall, or drag a box over floor.',
+    move: 'Drag a wall, a door, a stamp, or the middle of a room.',
+  };
+
+  function show(shown = plan) {
+    map = drawDungeonMap(shown, { style: $('style').value, size: 26, page: [0, 0, 40, 26], textures: '../textures' });
+    $('map').innerHTML = map.svg;
+  }
+
+  // the pointer as a point on the map, in squares
+  function at(event) {
+    const box = $('map').firstElementChild.getBoundingClientRect();
+    return map.toSquares((event.clientX - box.left) * (map.width / box.width), (event.clientY - box.top) * (map.height / box.height));
+  }
+
+  // offer what the stroke could have meant; the likeliest is drawn already
+  function offer({ options, picked, note }) {
+    const buttons = options.length > 1 ? options.map((option, i) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = option.name;
+      button.title = option.says ?? option.name;
+      button.setAttribute('aria-pressed', option.on ?? i === picked);
+      button.onclick = () => { keep(option.plan); offer(option.more?.() ?? { options, picked: option.on === undefined ? i : picked, note }); };
+      return button;
+    }) : [note || HINTS[tool]];
+    $('readings').replaceChildren(...buttons);
+  }
+
+  function keep(next) {
+    plan = next;
+    localStorage.setItem(KEY, JSON.stringify(toShapes(plan)));
+    show();
+  }
+
+  $('map').addEventListener('pointerdown', (event) => {
+    if (event.button !== 0 || !event.target.closest('svg')) return;
+    event.preventDefault();
+    $('map').setPointerCapture(event.pointerId);
+    stroke = new Stroke(plan, tool, at(event), { stamp: $('stamp').value });
+  });
+  $('map').addEventListener('pointermove', (event) => {
+    if (!stroke) return;
+    stroke.move(at(event));
+    show(stroke.shows().plan ?? plan);
+  });
+  $('map').addEventListener('pointerup', () => {
+    if (!stroke) return;
+    const found = stroke.finish();
+    stroke = null;
+    if (found.options.length) { past.push(plan); keep(found.options[found.picked].plan); } else show();
+    offer(found);
+  });
+  $('map').addEventListener('pointercancel', () => { stroke = null; show(); });
+
+  function pickTool(name) {
+    tool = name;
+    for (const button of $('tools').children) button.setAttribute('aria-pressed', button.value === name);
+    offer({ options: [], picked: 0, note: '' });
+  }
+  for (const name of Object.keys(HINTS)) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.value = name;
+    button.textContent = name[0].toUpperCase() + name.slice(1);
+    button.onclick = () => pickTool(name);
+    $('tools').append(button);
+  }
+  for (const [id, name] of Object.entries(STAMP_NAMES)) $('stamp').add(new Option(name, id));
+  for (const [id, { name }] of Object.entries(STYLES)) $('style').add(new Option(name, id));
+  $('style').value = 'crosshatch';
+  $('stamp').onchange = () => pickTool('stamp');
+  $('style').onchange = () => show();
+  $('undo').onclick = () => { if (past.length) { keep(past.pop()); pickTool(tool); } };
+  $('clear').onclick = () => { past.push(plan); keep(empty()); pickTool(tool); };
+  pickTool('floor');
+  show();
+</script>
+</body>
+</html>
