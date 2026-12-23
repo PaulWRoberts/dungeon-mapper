@@ -28,7 +28,10 @@ export const STYLES = {
     water: '#ffffff', label: '#2b7bbd', labelHalo: '#ffffff',
     labelFont: { family: SANS, weight: 800, size: 11.9 },
     titleFont: { family: SANS, weight: 700, caps: true, spacing: 0.12, size: 14 },
-    textures: { rock: { file: 'ink-grain.webp', size: 9, opacity: 0.55 } },
+    textures: {
+      rock: { file: 'ink-grain.webp', size: 9, opacity: 0.55 },
+      floor: { file: 'pencil-grain.webp', size: 8, opacity: 0.08 },
+    },
   },
   crosshatch: {
     ...PLAIN, name: 'Crosshatch',

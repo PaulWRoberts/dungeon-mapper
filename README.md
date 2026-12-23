@@ -96,6 +96,28 @@ drawDungeonMap(plan, { style: 'carved-stone', textures: '/textures' });
 that is shown through `<img>` or saved as a file, give `data:` URLs, as
 [`examples/draw.mjs`](examples/draw.mjs) does.
 
+The folder also has pictures no style uses by itself:
+
+| Picture | What it is |
+|---|---|
+| `vinyl.webp` | a wipe-clean mat, to lay as the paper; it tiles |
+| `detail-cup-ring.webp` | a coffee ring, on a clear ground |
+| `detail-paper-fold.webp` | a faint crease, on a clear ground |
+| `detail-marker-ghost.webp` | a map badly wiped off a mat, on a clear ground |
+
+The mat goes in a style of your own. Classic prints the whole page as rock, so
+ask for a band of it instead, or the mat is covered:
+
+```js
+const mat = {
+  ...STYLES.classic, rockEdge: 'round',
+  textures: { ...STYLES.classic.textures, paper: { file: 'vinyl.webp', size: 16 } },
+};
+```
+
+Lay the others over your page as an `<image>`, at about half opacity with
+`mix-blend-mode: multiply`.
+
 ### Fonts
 
 The styles name these fonts but don't load or include them. All are free on

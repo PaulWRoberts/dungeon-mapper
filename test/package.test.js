@@ -26,6 +26,14 @@ test('the types and the README list every style and stamp', () => {
   assert.deepEqual([...ticked('Doors'), ...ticked('Stamps')], drawing.STAMPS);
 });
 
+test('every picture in the package is a style\'s, or named in the README', () => {
+  const named = Object.values(drawing.STYLES).flatMap((s) => Object.values(s.textures).map((t) => t.file));
+  const readme = fs.readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  for (const file of fs.readdirSync(new URL('../textures/', import.meta.url))) {
+    assert.ok(named.includes(file) || readme.includes(`\`${file}\``), file);
+  }
+});
+
 test('every texture a style names is in the package', () => {
   const files = Object.values(drawing.STYLES).flatMap((s) => Object.values(s.textures).map((t) => t.file));
   assert.ok(files.length);
