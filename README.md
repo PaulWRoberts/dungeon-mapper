@@ -237,6 +237,16 @@ floors), `over` (water, walls and stamps) and `fills` (your page's grid and
 textures). Use it to put things between the layers, or to draw your own labels
 and paper. `drawStamp` draws one stamp, for a palette's buttons.
 
+While someone draws, the map is drawn again at every move. Keep an object for
+each map and pass it as `memory`, and only the marks near a change are worked
+out again. The picture is the same, and it is several times quicker on a big
+map:
+
+```js
+const memory = {};                                      // one for each map
+drawLayers(plan, { style: 'stipple', id: 'cellars', memory });
+```
+
 `dungeon-mapper/geometry` has what an editor needs to zoom and pan: a page that
 grows with the drawing, and views that fit it. It also thins freehand lines
 (`penLines`) and reads "30 x 40" as a room's size.

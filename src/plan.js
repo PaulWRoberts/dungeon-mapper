@@ -24,6 +24,7 @@
 // taken away leaves the floor whole on both sides, and the rock is only
 // ever drawn outside a floor.
 
+import { inBox, inOutline } from './boxes.js';
 import { carrySlants, clearSlants } from './slants.js';
 import { LIMIT, TILE, UNIT, eachBit, pack, toSegment, turnedSize, unpack } from './geometry.js';
 
@@ -281,7 +282,6 @@ function onStamp([px, py], s) {
   return Math.abs(dx * c + dy * n) <= (s.width ?? 1) / 2 + 1e-9 && Math.abs(dy * c - dx * n) <= (s.length ?? 1) / 2 + 1e-9;
 }
 
-const within = ([x, y], [x0, y0, x1, y1]) => x >= x0 && y >= y0 && x <= x1 && y <= y1;
 
 /** The index of the stamp on top at a point, or -1. */
 export function stampAt(plan, point) {
@@ -367,8 +367,9 @@ export function round([x0, y0, x1, y1]) {
 
 /** The box an outline fills: [x0, y0, x1, y1]. */
 export function boxAround(points) {
-  const [xs, ys] = [points.map((p) => p[0]), points.map((p) => p[1])];
-  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  let [x0, y0, x1, y1] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, y] of points) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+  return [x0, y0, x1, y1];
 }
 
 /** How wide a straight-sided passage is, from its outline's length and area. */
@@ -380,10 +381,10 @@ export function stripWidth({ points }) {
 /** Whether a point is on floor: a square, a cave or a passage, and not a
  *  column standing in one. */
 export function onFloor(plan, point) {
-  if (plan.caves.some((c) => c.what === 'rock' && inside(point, c.points))) return false;
+  if (plan.caves.some((c) => c.what === 'rock' && inOutline(point, c))) return false;
   const cell = key(Math.floor(point[0]), Math.floor(point[1]));
   const part = plan.parts.get(cell);
-  return (plan.floor.has(cell) && (!part || inside(point, part))) || plan.caves.some((c) => c.what !== 'rock' && inside(point, c.points));
+  return (plan.floor.has(cell) && (!part || inside(point, part))) || plan.caves.some((c) => c.what !== 'rock' && inOutline(point, c));
 }
 
 /** The nearest place on a cave's edge that shows: {cave, at: [x, y]}, or null. */
@@ -465,14 +466,14 @@ export function cutWater(water, box) {
     .filter((c) => c.what !== 'rock').map((c) => ({ what: 'pool', points: c.points, width: 1 }));
   const runs = [[]];
   for (const p of along(water.points, 0.25, false)) {
-    if (within(p, box)) runs.push([]); else runs.at(-1).push(p);
+    if (inBox(p, box)) runs.push([]); else runs.at(-1).push(p);
   }
   return runs.filter((r) => r.length > 3).map((points) => ({ ...water, points: water.straight ? points : even(points, false) }));
 }
 
 /** The index of the water on top at a point, or -1. */
 export function waterAt(plan, point) {
-  return plan.water.findLastIndex((w) => (w.what === 'pool' ? inside(point, w.points)
+  return plan.water.findLastIndex((w) => (w.what === 'pool' ? inOutline(point, w)
     : w.points.some((p) => dist(p, point) <= w.width / 2 + 0.1)));
 }
 
@@ -480,8 +481,11 @@ export function waterAt(plan, point) {
 
 /** Take off walls that would stand inside a cave drawn over them. */
 function clearIn(plan, points) {
+  const box = boxAround(points);
   for (const [edge, wall] of [...plan.walls]) {
-    if (!isDoor(wall) && sides(edge).every((c) => plan.floor.has(c)) && inside(middle(edge), points)) plan.walls.delete(edge);
+    if (isDoor(wall)) continue;
+    const at = middle(edge);
+    if (inBox(at, box) && sides(edge).every((c) => plan.floor.has(c)) && inside(at, points)) plan.walls.delete(edge);
   }
 }
 

@@ -6,8 +6,10 @@
 // on the paper, so nothing already drawn moves as the map grows.
 
 import { UNIT } from './geometry.js';
-import { along, dist, edges, inside, isDoor, doorEdges, key, onFloor, parseEdge, sides, waterAt, xy } from './plan.js';
+import { along, boxAround, dist, isDoor, doorEdges, key, onFloor, parseEdge, sides, waterAt, xy } from './plan.js';
 import { floorBeside, onPiece, partEdges } from './slants.js';
+import { inOutline } from './boxes.js';
+import { recall } from './memory.js';
 import { loop, noise, scatter, shores, soften, wobble } from './planart.js';
 
 const U = UNIT;
@@ -29,7 +31,7 @@ function corners(plan, [way, x, y], out) {
 
 /** Two broken courses of brick outside every built wall (square rooms,
  *  round rooms and passages, never a natural cave), an SVG path. */
-export function bricks(plan) {
+export function bricks(plan, { keep } = recall(null, plan)) {
   let d = '';
   const rock = (p) => !onFloor(plan, p);
   const doors = new Set([...plan.walls].flatMap(([edge, wall]) => (isDoor(wall) ? doorEdges(edge, wall) : [])));
@@ -56,26 +58,8 @@ export function bricks(plan) {
     if (torn.has(edge)) continue;
     const floored = sides(edge).map((c) => plan.floor.has(c));
     if (floored[0] === floored[1] || doors.has(edge)) continue;
-    const parsed = parseEdge(edge);
-    const [way, x, y] = parsed;
-    const out = floored[1] ? -1 : 1;
-    const ends = corners(plan, parsed, out);
-    const next = scatter(x, y, way === 'h' ? 11 : 12);
-    const spot = (t, off) => (way === 'h' ? [x + t, y + off * out] : [x + off * out, y + t]);
-    for (const [n, off] of COURSES.entries()) {
-      const [chance, cut, side] = [next(), 0.25 + next() * 0.5, next()];
-      let [a, b] = [-ends[0] * off, 1 + ends[1] * off];
-      if (n && chance < 0.3) { if (side < 0.5) a = cut; else b = cut; }   // the outer course is broken here and there
-      if (!rock(spot(a + 0.05, off)) || !rock(spot((a + b) / 2, off)) || !rock(spot(b - 0.05, off))) continue;
-      const gap = next() < 0.4 ? a + (b - a) * (0.2 + next() * 0.6) : null;
-      if (gap === null) d += line([spot(a, off), spot((a + b) / 2, off), spot(b, off)]);
-      else d += line([spot(a, off), spot(gap - 0.03, off)]) + line([spot(gap + 0.03, off), spot(b, off)]);
-      const inner = n ? COURSES[0] : 0.06;
-      for (let t = (n ? 0 : BRICK / 2) - BRICK; t < 1 + BRICK; t += BRICK) {
-        const joint = t + (next() - 0.5) * 0.07;
-        if (joint > a + 0.03 && joint < b - 0.03) d += line([spot(joint, inner), spot(joint, off)]);
-      }
-    }
+    const [, x, y] = parseEdge(edge);
+    d += keep('bricks', edge, [x, y, x, y], () => courses(plan, edge, floored[1] ? -1 : 1));
   }
   for (const c of plan.caves) {
     if (c.what !== 'round' && c.what !== 'passage') continue;
@@ -100,6 +84,32 @@ export function bricks(plan) {
   return d;
 }
 
+/** One wall's courses, `out` being the side the rock is on. */
+function courses(plan, edge, out) {
+  let d = '';
+  const rock = (p) => !onFloor(plan, p);
+  const parsed = parseEdge(edge);
+  const [way, x, y] = parsed;
+  const ends = corners(plan, parsed, out);
+  const next = scatter(x, y, way === 'h' ? 11 : 12);
+  const spot = (t, off) => (way === 'h' ? [x + t, y + off * out] : [x + off * out, y + t]);
+  for (const [n, off] of COURSES.entries()) {
+    const [chance, cut, side] = [next(), 0.25 + next() * 0.5, next()];
+    let [a, b] = [-ends[0] * off, 1 + ends[1] * off];
+    if (n && chance < 0.3) { if (side < 0.5) a = cut; else b = cut; }   // the outer course is broken here and there
+    if (!rock(spot(a + 0.05, off)) || !rock(spot((a + b) / 2, off)) || !rock(spot(b - 0.05, off))) continue;
+    const gap = next() < 0.4 ? a + (b - a) * (0.2 + next() * 0.6) : null;
+    if (gap === null) d += line([spot(a, off), spot((a + b) / 2, off), spot(b, off)]);
+    else d += line([spot(a, off), spot(gap - 0.03, off)]) + line([spot(gap + 0.03, off), spot(b, off)]);
+    const inner = n ? COURSES[0] : 0.06;
+    for (let t = (n ? 0 : BRICK / 2) - BRICK; t < 1 + BRICK; t += BRICK) {
+      const joint = t + (next() - 0.5) * 0.07;
+      if (joint > a + 0.03 && joint < b - 0.03) d += line([spot(joint, inner), spot(joint, off)]);
+    }
+  }
+  return d;
+}
+
 /** A small rounded stone. */
 function stone([x, y], r, next) {
   const [turn, long] = [next() * Math.PI, 1.02 + next() * 0.22];
@@ -113,7 +123,7 @@ function stone([x, y], r, next) {
 
 /** The rock as dots, thick by the walls and gone within a square and a
  *  half: {dots: [[path, width] each], stones}, SVG paths. */
-export function stipple(plan) {
+export function stipple(plan, { keep } = recall(null, plan)) {
   const near = new Map();                        // the walls' points, by the square they are in
   const squares = new Set();
   for (const p of shores(plan)) {
@@ -121,55 +131,63 @@ export function stipple(plan) {
     const k = key(x, y);
     if (!near.has(k)) near.set(k, []);
     near.get(k).push(p);
-    for (let a = -2; a <= 2; a += 1) for (let b = -2; b <= 2; b += 1) squares.add(key(x + a, y + b));
   }
-  const dots = ['', '', ''];
-  let stones = '';
-  const N = 7;                                   // dots across a square, where they are thickest
-  const M = 2;                                   // and stones
+  for (const k of near.keys()) { const [x, y] = xy(k); for (let a = -2; a <= 2; a += 1) for (let b = -2; b <= 2; b += 1) squares.add(key(x + a, y + b)); }
+  const all = ['', '', '', ''];
   const column = plan.caves.some((c) => c.what === 'rock');
   for (const square of squares) {
     if (plan.floor.has(square) && !plan.parts.has(square) && !column) continue;
     const [x, y] = xy(square);
-    const walls = [];
-    for (let a = -2; a <= 2; a += 1) for (let b = -2; b <= 2; b += 1) walls.push(...(near.get(key(x + a, y + b)) ?? []));
-    // how far the nearest wall is, and whether it is a built one
-    const clear = (p) => {
-      let [least, room] = [Infinity, Infinity];
-      for (const w of walls) {
-        const q = (p[0] - w[0]) ** 2 + (p[1] - w[1]) ** 2;   // squared: this runs for every dot
-        if (q < least) least = q;
-        if (w[2] && q < room) room = q;
-      }
-      return [Math.sqrt(least), Math.sqrt(room)];
-    };
-    for (let i = 0; i < N * N; i += 1) {
-      const next = scatter(x * N + (i % N), y * N + Math.floor(i / N), 14);
-      const p = [x + ((i % N) + 0.16 + next() * 0.68) / N, y + (Math.floor(i / N) + 0.16 + next() * 0.68) / N];
-      const [luck, size] = [next(), next()];
-      const [d, built] = clear(p);
-      if (d > REACH || d < 0.15 || built < 0.34) continue;
-      const fade = 1 - (d - 0.15) / (REACH - 0.15);
-      if (luck > 0.95 * fade ** 1.5 * (0.65 + 0.7 * noise(p[0] * 0.9, p[1] * 0.9, 15)) || onFloor(plan, p)) continue;
-      dots[size < 0.3 ? 0 : size < 0.75 ? 1 : 2] += `M${at(p)}h0.1`;
+    keep('stipple', square, [x, y, x, y], () => dotted(plan, near, x, y)).forEach((d, i) => { all[i] += d; });
+  }
+  return { dots: all.slice(0, 3).map((d, i) => [d, [0.8, 1.1, 1.4][i]]), stones: all[3] };
+}
+
+const N = 7;                                     // dots across a square, where they are thickest
+const M = 2;                                     // and stones
+
+/** One square's: [small dots, middling ones, large ones, stones]. */
+function dotted(plan, near, x, y) {
+  const dots = ['', '', ''];
+  let stones = '';
+  const walls = [];
+  for (let a = -2; a <= 2; a += 1) for (let b = -2; b <= 2; b += 1) walls.push(...(near.get(key(x + a, y + b)) ?? []));
+  // how far the nearest wall is, and whether it is a built one
+  const clear = (p) => {
+    let [least, room] = [Infinity, Infinity];
+    for (const w of walls) {
+      const q = (p[0] - w[0]) ** 2 + (p[1] - w[1]) ** 2;   // squared: this runs for every dot
+      if (q < least) least = q;
+      if (w[2] && q < room) room = q;
     }
-    for (let i = 0; i < M * M; i += 1) {
-      const next = scatter(x * M + (i % M), y * M + Math.floor(i / M), 16);
-      const p = [x + ((i % M) + next()) / M, y + (Math.floor(i / M) + next()) / M];
-      const [luck, size, more, way] = [next(), next(), next(), next() * 2 * Math.PI];
-      const fits = (q, r) => { const [d, built] = clear(q); return d > 0.14 + r && built > 0.33 + r && d < 1.05 && !onFloor(plan, q); };
-      const r = 0.065 + size * 0.07;
-      if (luck > 0.21 || !fits(p, r)) continue;
-      stones += stone(p, r, next);
-      // they lie in twos and threes
-      for (let k = 0; k < (more < 0.2 ? 2 : more < 0.6 ? 1 : 0); k += 1) {
-        const [turn, s] = [way + k * 1.9, r * (0.55 + next() * 0.35)];
-        const q = [p[0] + Math.cos(turn) * (r + s) * 1.8, p[1] + Math.sin(turn) * (r + s) * 1.8];
-        if (fits(q, s)) stones += stone(q, s, next);
-      }
+    return [Math.sqrt(least), Math.sqrt(room)];
+  };
+  for (let i = 0; i < N * N; i += 1) {
+    const next = scatter(x * N + (i % N), y * N + Math.floor(i / N), 14);
+    const p = [x + ((i % N) + 0.16 + next() * 0.68) / N, y + (Math.floor(i / N) + 0.16 + next() * 0.68) / N];
+    const [luck, size] = [next(), next()];
+    const [d, built] = clear(p);
+    if (d > REACH || d < 0.15 || built < 0.34) continue;
+    const fade = 1 - (d - 0.15) / (REACH - 0.15);
+    if (luck > 0.95 * fade ** 1.5 * (0.65 + 0.7 * noise(p[0] * 0.9, p[1] * 0.9, 15)) || onFloor(plan, p)) continue;
+    dots[size < 0.3 ? 0 : size < 0.75 ? 1 : 2] += `M${at(p)}h0.1`;
+  }
+  for (let i = 0; i < M * M; i += 1) {
+    const next = scatter(x * M + (i % M), y * M + Math.floor(i / M), 16);
+    const p = [x + ((i % M) + next()) / M, y + (Math.floor(i / M) + next()) / M];
+    const [luck, size, more, way] = [next(), next(), next(), next() * 2 * Math.PI];
+    const fits = (q, r) => { const [d, built] = clear(q); return d > 0.14 + r && built > 0.33 + r && d < 1.05 && !onFloor(plan, q); };
+    const r = 0.065 + size * 0.07;
+    if (luck > 0.21 || !fits(p, r)) continue;
+    stones += stone(p, r, next);
+    // they lie in twos and threes
+    for (let k = 0; k < (more < 0.2 ? 2 : more < 0.6 ? 1 : 0); k += 1) {
+      const [turn, s] = [way + k * 1.9, r * (0.55 + next() * 0.35)];
+      const q = [p[0] + Math.cos(turn) * (r + s) * 1.8, p[1] + Math.sin(turn) * (r + s) * 1.8];
+      if (fits(q, s)) stones += stone(q, s, next);
     }
   }
-  return { dots: dots.map((d, i) => [d, [0.8, 1.1, 1.4][i]]), stones };
+  return [...dots, stones];
 }
 
 /** Broken lines beside a curve, `off` squares to its left, each `keep`ing
@@ -207,7 +225,7 @@ export function ripples(plan) {
     let d = '';
     if (w.what === 'pool') {
       const [curve, turned] = ringOf(w.points);
-      const wet = (p) => inside(p, w.points);
+      const wet = (p) => inOutline(p, w);
       d += beside(curve, 0.12 * turned, 0.25, 20, wet, true) + beside(curve, 0.25 * turned, 0.8, 21, wet, true);
       // then rings drawing in on its middle
       const [mx, my] = [0, 1].map((i) => curve.reduce((sum, p) => sum + p[i], 0) / curve.length);
@@ -247,14 +265,18 @@ export function rings(plan) {
 }
 
 /** The lie of a natural cave's floor: broken lines just inside its walls. */
-export function contours(plan) {
+export function contours(plan, { keep } = recall(null, plan)) {
   let d = '';
   for (const [n, c] of plan.caves.entries()) {
     if (c.what !== 'cave') continue;
-    const [curve, turned] = ringOf(c.points);
-    const keep = (p) => inside(p, c.points) && onFloor(plan, p) && !plan.floor.has(key(Math.floor(p[0]), Math.floor(p[1])))
-      && waterAt(plan, p) < 0 && !plan.caves.some((o, k) => k !== n && inside(p, o.points));
-    d += beside(curve, 0.17 * turned, 0.9, 40, keep, true) + beside(curve, 0.3 * turned, 2.4, 41, keep, true);
+    d += keep('contours', `${n} ${c.points}`, boxAround(c.points), () => lie(plan, c, n));
   }
   return d;
+}
+
+function lie(plan, c, n) {
+  const [curve, turned] = ringOf(c.points);
+  const on = (p) => inOutline(p, c) && onFloor(plan, p) && !plan.floor.has(key(Math.floor(p[0]), Math.floor(p[1])))
+    && waterAt(plan, p) < 0 && !plan.caves.some((o, k) => k !== n && inOutline(p, o));
+  return beside(curve, 0.17 * turned, 0.9, 40, on, true) + beside(curve, 0.3 * turned, 2.4, 41, on, true);
 }
