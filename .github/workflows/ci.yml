@@ -1,0 +1,48 @@
+# Checks every pull request, and main after each merge: the tests and the
+# example on the oldest Node the package supports and on current ones, then
+# the type definitions. Run it by hand from the Actions tab to check any branch.
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Test (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: ["18", "22", "24"]   # 18 is the minimum in package.json
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ matrix.node }}
+      # nothing to install: the package has no dependencies
+      - run: npm test
+      - name: Draw the example map
+        run: npm run example
+
+  types:
+    name: Type definitions
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Check the .d.ts files
+        run: npx --yes --package typescript@5.9 tsc --noEmit --strict --module nodenext --target es2022 --lib es2022,dom src/*.d.ts
