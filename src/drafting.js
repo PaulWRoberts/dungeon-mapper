@@ -489,7 +489,7 @@ function passageAt(plan, p) {
     const d = Math.max(first + 0.5, Math.min(last - 0.5, x * ux + y * uy));
     return [d * ux - mid * uy, d * uy + mid * ux];
   };
-  return { along, way: [ux, uy], width: right - left };
+  return { along, way: [ux, uy], width: Math.max(0.25, right - left) };
 }
 
 /** The line a slanted thing runs along, from a drag: {a, b, way, width,
@@ -742,9 +742,16 @@ export class Stroke {
     const grid = this.#gridWall();
     if (!ends) return grid && Object.assign(grid, { path: this.path });
     const lines = pieces(...ends);
-    const mid = lines[lines.length >> 1];
     const put = (t) => buildSlants(t, [], lines.map((s) => ({ ...s, gaps: [], doors: [] })));
-    const middleOf = (t) => t.slants.find((s) => samePiece(s, mid));
+    // where an opening or a door goes: the middle of what is left of it
+    const fit = (t, what) => {
+      const left = t.slants.filter((s) => lines.some((o) => samePiece(o, s)));
+      const best = left.filter((s) => floorBeside(t, s).some(Boolean));
+      const s = (best.length ? best : left).at((best.length || left.length) >> 1);
+      if (!s) return false;
+      if (what) s.doors.push({ ...what, at: 0.5 }); else s.gaps.push(0.5);
+      return true;
+    };
     const tried = copy(plan);
     put(tried);
     const shut = cornerOf(tried, lines);
@@ -752,8 +759,8 @@ export class Stroke {
       ...(shut ? [{ name: 'Cut the corner off', apply: (t) => { put(t); cutCorner(t, shut, lines); } }] : [])];
     // an opening or a door goes in whichever of the two is picked
     const slanted = (i = 0) => [...lead.map((o, n) => ({ ...o, more: () => offer(plan, slanted(n), n) })),
-      { name: 'With an opening', apply: (t) => { lead[i].apply(t); middleOf(t).gaps.push(0.5); } },
-      { name: 'With a door', apply: (t) => { lead[i].apply(t); middleOf(t).doors.push({ ...door('door'), at: 0.5 }); } },
+      { name: 'With an opening', apply: (t) => { lead[i].apply(t); return fit(t); } },
+      { name: 'With a door', apply: (t) => { lead[i].apply(t); return fit(t, door('door')); } },
       ...(grid ? [{ ...grid[0], name: 'Square corners', more: squared }] : [])];
     // square, it offers its own opening and door, and the slanted wall again
     const squared = () => {

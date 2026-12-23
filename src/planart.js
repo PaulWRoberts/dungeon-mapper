@@ -197,7 +197,7 @@ export function planArt(plan, walls = 'ruled') {
     const r = straight ? Math.min(0.45, stripWidth(c) / 2 - 0.02) : 0.45;
     caves.push({ d: (walls === 'hand' && !straight) || (hand && c.what === 'cave') ? handLoop(c.points, c.what === 'cave') : loop(c.points, straight), what: c.what, gaps: c.gaps.map(([x, y]) => ({ x: x * U, y: y * U, r: r * U })) });
     for (const d of c.doors) {
-      if (d.turn !== undefined) { doors.push({ ...d, x: d.x * U, y: d.y * U }); continue; }
+      if (d.turn != null) { doors.push({ ...d, x: d.x * U, y: d.y * U }); continue; }
       const n = c.points.length;
       const at = c.points.reduce((best, p, i) => (dist(p, [d.x, d.y]) < dist(c.points[best], [d.x, d.y]) ? i : best), 0);
       const [a, b] = [c.points[(at + n - 1) % n], c.points[(at + 1) % n]];

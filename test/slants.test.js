@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { drawDungeonMap, planArt, STYLES } from '../src/index.js';
 import { Stroke } from '../src/drafting.js';
-import { cellsIn, changes, dig, dist, empty, fromShapes, onFloor, ser, shift, stampBox, toShapes } from '../src/plan.js';
+import { cellsIn, changes, dig, dist, empty, fromShapes, onFloor, ser, shift, stampBox, toShapes, waterAt } from '../src/plan.js';
 import { through } from '../src/slants.js';
 
 /** A straight stroke of `tool`, done: {options, picked, note}. */
@@ -60,6 +60,13 @@ test('with the shortcut it cuts the corner off, and the corner can be put back',
   for (const from of [found, option(draw(room(), 'wall', [2, 5], [5, 2]), 'Cut the corner off').more()]) assert.equal(option(from, 'With a door').plan.floor.size, 33);
   // on open paper there is no corner to cut
   assert.equal(said(draw(empty(), 'wall', [2, 5], [5, 2], shortcut)), 'Diagonal wall');
+});
+
+test('a wall that runs on past the room keeps only what cuts it, and a door goes there', () => {
+  const found = draw(room(), 'wall', [2, 5], [9, -2], shortcut);
+  const door = option(found, 'With a door').plan;
+  const [s] = door.slants.filter((o) => o.doors.length);
+  assert.ok(s && s.a[0] >= 2 && s.b[0] <= 5, JSON.stringify(s));
 });
 
 test('a wall can slope at any angle, and its squares are part floor', () => {
@@ -147,6 +154,7 @@ test('a straight channel has square ends and a width', () => {
   assert.equal(names(found)[0], 'Channel 10′ wide');
   const plan = kept(option(found, 'Channel 20′ wide').plan);
   assert.deepEqual([plan.water[0].straight, plan.water[0].width], [true, 2]);
+  assert.ok(waterAt(plan, [5, 5]) === 0 && toShapes(plan).find((s) => s.kind === 'water').points.length === 4);
   assert.equal(planArt(plan).water[0].d.match(/[ML]/g).length, 2);
   const plain = draw(room(), 'water', [2.5, 3.5], [7.5, 6.5]);
   assert.equal(best(plain).water[0].straight, undefined);

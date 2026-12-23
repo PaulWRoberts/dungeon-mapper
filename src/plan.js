@@ -179,10 +179,11 @@ export function toShapes(plan) {
   }
   for (const c of plan.caves) {
     out.push({ kind: 'cave', what: c.what, points: pack((c.what === 'passage' ? cornersOf(c.points) : c.points).map((p) => p.map((v) => v * UNIT))), gaps: flat(c.gaps),
-      doors: c.doors.map((d) => ({ x: units(d.x), y: units(d.y), ...DOOR_FIELDS(d), ...(d.turn === undefined ? {} : { turn: d.turn }) })) });
+      doors: c.doors.map((d) => ({ x: units(d.x), y: units(d.y), ...DOOR_FIELDS(d), ...(d.turn == null ? {} : { turn: d.turn }) })) });
   }
   for (const w of plan.water) {
-    out.push({ kind: 'water', what: w.what, points: pack(w.points.map((p) => p.map((v) => v * UNIT))), width: units(w.width ?? 1), ...(w.straight ? { straight: true } : {}) });
+    // a channel is kept as its two ends
+    out.push({ kind: 'water', what: w.what, points: pack((w.straight ? [w.points[0], w.points.at(-1)] : w.points).map((p) => p.map((v) => v * UNIT))), width: units(w.width ?? 1), ...(w.straight ? { straight: true } : {}) });
   }
   for (const s of plan.stamps) {
     out.push({ kind: 'stamp', name: s.name, x: units(s.x), y: units(s.y), width: units(s.width ?? 1) / UNIT, length: units(s.length ?? 1) / UNIT,
@@ -212,9 +213,10 @@ export function fromShapes(shapes) {
     } else if (s.kind === 'cave') {
       const points = unpack(s.points).map((p) => p.map((v) => v / UNIT));
       plan.caves.push({ what: s.what, points: s.what === 'passage' && points.length === 4 ? sided(points) : points, gaps: pairs(s.gaps ?? []),
-        doors: (s.doors ?? []).map((d) => ({ ...DOOR_FIELDS(d), ...(d.turn === undefined ? {} : { turn: d.turn }), x: d.x / UNIT, y: d.y / UNIT })) });
+        doors: (s.doors ?? []).map((d) => ({ ...DOOR_FIELDS(d), ...(d.turn == null ? {} : { turn: d.turn }), x: d.x / UNIT, y: d.y / UNIT })) });
     } else if (s.kind === 'water') {
-      plan.water.push({ what: s.what, points: unpack(s.points).map((p) => p.map((v) => v / UNIT)), width: s.width / UNIT, ...(s.straight ? { straight: true } : {}) });
+      const points = unpack(s.points).map((p) => p.map((v) => v / UNIT));
+      plan.water.push({ what: s.what, points: s.straight ? along(points, 0.25, false) : points, width: s.width / UNIT, ...(s.straight ? { straight: true } : {}) });
     } else if (s.kind === 'stamp') stamps.push(s);
     else if (s.kind === 'label') plan.labels.push({ x: s.x / UNIT, y: s.y / UNIT, text: s.text });
     else if (s.kind === 'pen') plan.pens.push({ points: s.points, line: unpack(s.points).map((p) => p.map((v) => v / UNIT)) });
