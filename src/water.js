@@ -7,7 +7,7 @@
 // point is, so any mix of loops and streams comes out as smooth as it was drawn.
 
 import { inOutline } from './boxes.js';
-import { along, area, boxAround, dist, onFloor, xy } from './plan.js';
+import { along, area, boxAround, dist, inside, onFloor, xy } from './plan.js';
 
 const STEP = 0.2;                                // squares between the grid's points
 const MOST = 200000;                             // points in a grid: a huge lake's is coarser
@@ -202,7 +202,9 @@ const joinedShore = remembered((waters) => {
       if (d > deep[at]) deep[at] = d;
     });
   }
-  return trace(g, deep, 0).map(settle);
+  const loops = trace(g, deep, 0).map(settle);
+  // a gap too small to stand on is no island
+  return loops.filter((l) => area(l) > 0.5 || !loops.some((o) => o !== l && inside(l[0], o)));
 });
 
 /** The shoreline round waters that run together: its outer edge, and one

@@ -84,3 +84,9 @@ test('a body draws in every style', () => {
   const plan = room(pool(5, 5, 3), pool(9, 5, 3), stream(1, [9, 7], [12, 14]));
   for (const style of Object.keys(STYLES)) assert.equal(drawDungeonMap(plan, { style }).svg.split('data-water=').length, 2, style);
 });
+
+test('a pinhole between waters is not an island', () => {
+  const ringOf = (r) => [0, 1, 2, 3].map((i) => pool(10 + r * Math.cos((i * Math.PI) / 2), 10 + r * Math.sin((i * Math.PI) / 2), 3));
+  assert.equal(shoreOf(ringOf(3.1)).length, 1);
+  assert.equal(shoreOf(ringOf(4)).length, 2);
+});
