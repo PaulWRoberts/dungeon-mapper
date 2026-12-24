@@ -10,6 +10,7 @@
 
 import { boxed } from './boxes.js';
 import { PAGE, UNIT } from './geometry.js';
+import { currents } from './currents.js';
 import { recall } from './memory.js';
 import { onFloor } from './plan.js';
 import { debris, handGrid, hatching, planArt } from './planart.js';
@@ -96,7 +97,7 @@ export function drawLayers(given, { style: wanted, id: name = 'map', paper = PAG
         el('path', { d: `M${UNIT} 0H0V${UNIT}`, fill: 'none', stroke: style.grid, 'stroke-width': 0.7 })),
       el('pattern', { id: id('grid'), width: UNIT * 5, height: UNIT * 5, patternUnits: 'userSpaceOnUse' },
         el('rect', { width: UNIT * 5, height: UNIT * 5, fill: url('squares') }),
-        el('path', { d: `M${UNIT * 5} 0H0V${UNIT * 5}`, fill: 'none', stroke: style.gridMajor, 'stroke-width': 1.1 })),
+        el('path', { d: `M${UNIT * 5} 0H0V${UNIT * 5}`, fill: 'none', stroke: style.gridMajor, 'stroke-width': style.rockEdge === 'bevel' ? 0.7 : 1.1 })),
     );
     for (const [kind, t] of Object.entries(textures)) {
       if (kind === 'edges') continue;             // stretched over a page, not tiled
@@ -116,7 +117,7 @@ export function drawLayers(given, { style: wanted, id: name = 'map', paper = PAG
         // the rock's shade on the floors, deepest by the top and left walls
         el('filter', { id: id('sinks'), filterUnits: 'userSpaceOnUse', ...page, 'color-interpolation-filters': 'sRGB' },
           el('feFlood', { 'flood-color': shade, result: 'shade' }),
-          [[2, 1.6, 0.7], [3, 7, 0.72]].map(([by, blur, dark], i) => [
+          [[2, 1.8, 0.75], [4, 7.5, 0.95]].map(([by, blur, dark], i) => [
             el('feOffset', { in: 'SourceAlpha', dx: by, dy: by }), el('feGaussianBlur', { stdDeviation: blur }),
             el('feComponentTransfer', { result: `rock${i}` }, el('feFuncA', { type: 'linear', slope: -dark, intercept: dark })),
             el('feComposite', { in: 'shade', in2: `rock${i}`, operator: 'in', result: `fall${i}` })]),
@@ -138,6 +139,7 @@ export function drawLayers(given, { style: wanted, id: name = 'map', paper = PAG
   }
   if (art.water.length) {
     defs.push(el('clipPath', { id: id('floors') }, el('path', { d: art.floor }), caveShapes()),
+      carved && el('filter', { id: id('banks'), filterUnits: 'userSpaceOnUse', ...page }, el('feGaussianBlur', { stdDeviation: 3 })),
       art.water.map((w, i) => (w.what === 'pool' ? el('clipPath', { id: id(`pool-${i}`) }, el('path', { d: w.d, 'clip-rule': 'evenodd' })) : '')));
   }
 
@@ -156,10 +158,10 @@ export function drawLayers(given, { style: wanted, id: name = 'map', paper = PAG
       el('path', { d: stones, stroke: ink, 'stroke-width': 0.9, fill: style.paper }));
     }
     if (carved) {
-      // the cut edge of the rock: lit where it faces the light, dark where it turns away
+      // the cut edge of the rock: a pale rim, brightest where it faces the light
       out.push(el('g', { fill: 'none', 'stroke-linejoin': 'round', 'stroke-width': style.rockWidth, 'data-part': 'bevel' },
-        [[-1.5, shade ?? ink, 0.42], [1.5, style.rock, style.rockOpacity]].map(([by, stroke, opacity]) => el('g',
-          { transform: `translate(${by} ${by})`, stroke, opacity }, walls()))));
+        [[-1.2, 0.3], [1.5, 1]].map(([by, bright]) => el('g',
+          { transform: `translate(${by} ${by})`, stroke: style.rock, opacity: style.rockOpacity * bright }, walls()))));
     }
     if (rockEdge === 'stipple') {
       const { dots, stones } = stipple(plan, kept);
@@ -190,7 +192,8 @@ export function drawLayers(given, { style: wanted, id: name = 'map', paper = PAG
 
   // ── water, ink and stamps ───────────────────────────────────────────────
   const over = [];
-  const flow = hand ? ripples(plan) : null;
+  const swirls = carved ? currents(plan, kept) : null;
+  const flow = hand && !carved ? ripples(plan) : null;
   const ringed = printed ? rings(plan) : null;
   art.water.forEach((w, i) => {
     // the shore, then broken lines following it in, as printed maps draw water
@@ -199,11 +202,25 @@ export function drawLayers(given, { style: wanted, id: name = 'map', paper = PAG
     const shore = { stroke: ink, 'stroke-width': 1.3 };
     const cap = w.straight ? 'butt' : 'round';
     const parts = [];
-    if (flow) {
+    if (swirls) {
+      // painted, shaded in from its banks, and inked with a brush
+      const lay = (colour, opacity) => path(w.what === 'pool' ? { fill: colour, opacity } : { stroke: colour, opacity, 'stroke-width': w.width - 1.3, 'stroke-linecap': cap });
+      if (w.what !== 'pool') parts.push(path({ d: w.rim ?? d, stroke: ink, 'stroke-width': w.width + 1.3, 'stroke-linecap': cap }));
+      parts.push(lay(water), textures.water && lay(url('texture-water'), textures.water.opacity));
+      if (w.what === 'pool') {
+        parts.push(el('g', { 'clip-path': url(`pool-${i}`) }, el('g', { filter: url('banks'), stroke: waterInk },
+          path({ 'stroke-width': Math.min(11, w.width * 0.3), opacity: 0.38 }), path({ 'stroke-width': Math.min(4, w.width * 0.14), opacity: 0.4, transform: 'translate(1 1)' }))));
+      }
+      parts.push(el('path', { d: swirls[i].light, fill: '#fff', opacity: 0.38 }), el('path', { d: swirls[i].ink, fill: waterInk, 'data-part': 'currents' }));
+      if (w.what === 'pool') {
+        // a river through the rock is measured like a floor
+        if (!w.inside && floorGrid === 'floors') parts.push(el('rect', { ...ALL, fill: url('grid'), 'clip-path': url(`pool-${i}`) }));
+        parts.push(path({ stroke: ink, 'stroke-width': 1.5 }));
+      }
+    } else if (flow) {
       const wet = textures.water ? url('texture-water') : water;
       if (w.what === 'pool') {
         parts.push(path({ fill: wet, ...shore }));
-        if (carved) parts.push(el('g', { 'clip-path': url(`pool-${i}`), stroke: waterInk, opacity: 0.14 }, [6, 12, 19].map((width) => path({ 'stroke-width': width }))));
       } else {
         parts.push(path({ d: w.rim ?? d, stroke: ink, 'stroke-width': w.width + 1.3, 'stroke-linecap': cap }), path({ stroke: wet, 'stroke-width': w.width - 1.3, 'stroke-linecap': cap }));
       }
@@ -220,7 +237,7 @@ export function drawLayers(given, { style: wanted, id: name = 'map', paper = PAG
       }
       parts.push(path({ stroke: ink, 'stroke-width': 0.8, 'stroke-dasharray': '9 13 4 8', opacity: 0.8 }));
     }
-    over.push(el('g', { 'clip-path': w.inside ? url('floors') : null, fill: 'none', 'fill-rule': 'evenodd', 'stroke-linejoin': 'round', 'data-water': w.what, 'data-part': 'water' }, parts));
+    over.push(el('g', { 'clip-path': w.inside ? url('floors') : null, mask: laid && rocks.length ? url('rocks') : null, fill: 'none', 'fill-rule': 'evenodd', 'stroke-linejoin': 'round', 'data-water': w.what, 'data-part': 'water' }, parts));
   });
   if (laid && floorGrid === 'floors') {
     over.push(el('g', { 'clip-path': url('shaded'), mask: rocks.length ? url('rocks') : null },
@@ -229,8 +246,9 @@ export function drawLayers(given, { style: wanted, id: name = 'map', paper = PAG
   }
   if (hand && !carved) over.push(el('path', { d: contours(plan, kept), stroke: ink, 'stroke-width': 0.7, ...ROUND, fill: 'none' }));
   if (laid && style.debris) {
-    const { grit, stones } = debris(plan, kept);
+    const { grit, stones, specks } = debris(plan, kept, carved);
     over.push(el('path', { d: grit, stroke: ink, 'stroke-width': 1.1, 'stroke-linecap': 'round', fill: 'none' }),
+      specks && el('path', { d: specks, fill: ink, 'data-part': 'specks' }),
       el('path', { d: stones, stroke: ink, 'stroke-width': 0.8, fill: style.floor, 'data-part': 'debris' }));
   }
   over.push(el('g', { fill: 'none', stroke: ink, 'stroke-width': inkWidth, ...ROUND },

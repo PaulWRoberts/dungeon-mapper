@@ -220,7 +220,7 @@ as buttons, and picking one is only drawing its plan instead. Some options have
 | `floor` | drags out rooms and passages, slanted ones too; a tap on a wall offers doors and openings |
 | `cave` | a loop makes a cave, or a rock column inside a floor |
 | `wall` | follows the grid, or runs at any slant when dragged straight across it; it can cut a room's corner off |
-| `water` | a loop is a pool, a line a stream; drawn over other water, it joins it |
+| `water` | a loop is a pool, a line a stream (Modern Module's currents bow the way you draw it); drawn over other water, it joins it |
 | `stamp` | places the `stamp` in its options: doors find a wall, stairs run the way they are dragged, and turn to fit a slanted passage |
 | `erase` | rubs out walls, doors and stamps, or takes a box of floor away |
 | `move` | drags a wall, a door, a stamp, a cave's edge, or a room, whose passages stretch to stay joined |
