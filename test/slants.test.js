@@ -149,10 +149,7 @@ test('stairs turn to fit a slanted passage, and lean anywhere with the shortcut'
   assert.ok(stampBox(best(leaning).stamps[0])[2] > 5.5);
 });
 
-test('water has no slanted reading, and a channel already on a map keeps its square ends', () => {
-  const drag = [room(), 'water', [2.5, 3.5], [7.5, 6.5]];
-  assert.deepEqual(names(draw(...drag, shortcut)), names(draw(...drag)));
-  assert.ok(!names(draw(...drag)).some((n) => /channel/i.test(n)));
+test('a channel already on a map keeps its square ends', () => {
   const plan = room();
   plan.water.push(...fromShapes([{ kind: 'water', what: 'stream', points: [50, 70, 100, 60], width: 20, straight: true }]).water);
   const wide = kept(option(draw(plan, 'water', [5, 5]), 'Channel 20′ wide').plan);

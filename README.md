@@ -218,15 +218,16 @@ as buttons, and picking one is only drawing its plan instead. Some options have
 | `floor` | drags out rooms and passages, slanted ones too; a tap on a wall offers doors and openings |
 | `cave` | a loop makes a cave, or a rock column inside a floor |
 | `wall` | follows the grid, or runs at any slant when dragged straight across it; it can cut a room's corner off |
-| `water` | a loop is a pool, a line a stream (Carved Stone's currents bow the way you draw it); drawn over other water, it joins it |
+| `water` | a line is a stream (Carved Stone's currents bow the way you draw it), a loop a pool, and a box dragged corner to corner can be a lake; drawn over other water, it joins it. A tap floods a room or a cave to its walls |
 | `stamp` | places the `stamp` in its options: doors find a wall, stairs run the way they are dragged, and turn to fit a slanted passage |
 | `erase` | rubs out walls, doors and stamps, or takes a box of floor away |
 | `move` | drags a wall, a door, a stamp, a cave's edge, or a room, whose passages stretch to stay joined |
 
-Pass `diagonal: true`, for a key held down, and the stroke's slanted reading
-comes first: a slanted passage, a corner cut off, or slanted stairs
-or bridge. `stroke.diagonal` can change while the pointer is down. The same
-readings are always among the options, so touch needs no key.
+Pass `diagonal: true`, for a key held down, and another reading comes first: a
+slanted passage, a corner cut off, slanted stairs or bridge, a lake, or with
+`move` just the part held (one piece of a body of water, one square of a wall).
+`stroke.diagonal` can change while the pointer is down. The same readings are
+always among the options, so touch needs no key.
 
 The names, notes and stamp titles are in English.
 
