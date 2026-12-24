@@ -120,17 +120,18 @@ function runs(s) {
  * these last alone in `bare`),
  * `open` (edges of floor with no wall), `mouths` (squares of rock an open
  * edge looks out on), `caves` ([{d, what, gaps: [{x, y, r}]}], rock columns
- * apart in `rocks`), `water` ([{d, what, width, inside}], a body each: waters
+ * apart in `rocks`), `joins` (the bits of `floor` that reach a cave), `water` ([{d, what, width, inside}], a body each: waters
  * that overlap are one `pool`, any island in it a loop of its own to fill
  * `evenodd`, and with `carved` walls a stream alone is one too, for its shore;
  * a straight channel's with `rim`, its shore's longer line), `doors` and
  * `stamps` (as stamps.js draws them, x and y in units). `hand` is a
- * style's `walls`: `hand` draws walls and shores as a pen would, a little
+ * style's `walls` (`pen` takes them `ruled`, and strays from them itself, in
+ * pen.js): `hand` draws walls and shores as a pen would, a little
  * off true, and `carved` and `printed` only the natural ones.
  */
 export function planArt(given, walls = 'ruled') {
   const plan = boxed(given);
-  const hand = walls !== 'ruled';
+  const hand = !['ruled', 'pen'].includes(walls);
   const seg = walls === 'hand' ? handSeg : straightSeg;
   const natural = (points) => (walls === 'carved' ? chippedLoop(points) : handLoop(points, true));
   let [rim, loose, bare, open] = ['', '', '', ''];
@@ -235,7 +236,7 @@ export function planArt(given, walls = 'ruled') {
       d: smoothPath((hand ? along(soften(w.points), 0.3).map((p) => wobble(p, 0.05)) : w.points).map((p) => p.map((v) => n1(v * U)))),
       ...(w.straight && straightWater(w)) };
   });
-  return { floor: squares(plan.floor, plan.parts) + joins, rim, loose, bare, open, mouths: [...mouths].map(square).join(''), caves, rocks, water, doors,
+  return { floor: squares(plan.floor, plan.parts) + joins, joins, rim, loose, bare, open, mouths: [...mouths].map(square).join(''), caves, rocks, water, doors,
     stamps: plan.stamps.map((s) => ({ ...s, x: s.x * U, y: s.y * U })) };
 }
 

@@ -4,11 +4,11 @@
 
 const SANS = "'Alegreya Sans SC', 'Gill Sans', sans-serif";
 const SERIF = "'IM Fell English', Georgia, serif";
+const HAND = "'Reenie Beanie', 'Bradley Hand', 'Segoe Print', cursive";
 const CAPS = "'IM Fell English SC', Georgia, serif";
 
-/** What a style leaves out: Pen and Paper, and no rock. */
+/** What the styles below leave out: plain lines, and no rock. */
 const PLAIN = {
-  name: 'Pen and Paper',
   paper: '#fbfcfd', grid: '#b9d3ee', gridMajor: '#86acd8', ink: '#45484d', inkWidth: 1.8,
   rock: null, rockWidth: 0, rockOpacity: 1, rockEdge: 'round',
   floor: null, floorGrid: 'printed', walls: 'ruled', shade: null, debris: false,
@@ -20,7 +20,14 @@ const PLAIN = {
 };
 
 export const STYLES = {
-  ink: { ...PLAIN },
+  ink: {
+    ...PLAIN, name: 'Pen and Paper',
+    paper: '#fcfcf6', grid: '#c9d8c6', gridMajor: '#a9c2a6', ink: '#24389a', inkWidth: 1.45, walls: 'pen',
+    label: '#24389a', labelHalo: '#fcfcf6', badges: true,
+    labelFont: { family: HAND, weight: 400, size: 22.5 },
+    titleFont: { family: HAND, weight: 400, size: 29 },
+    textures: { paper: { file: 'pad-paper.webp', size: 15 } },
+  },
   classic: {
     ...PLAIN, name: 'Classic Module',
     paper: '#fbfaf3', grid: '#7fb2dc', gridMajor: '#7fb2dc', ink: '#2b7bbd',
@@ -74,5 +81,5 @@ export const STYLES = {
 /** A style in full, from its id or an object; an id it doesn't know is Pen and Paper. */
 export function styleOf(style = 'ink') {
   if (typeof style === 'string') return Object.hasOwn(STYLES, style) ? STYLES[style] : STYLES.ink;
-  return { ...PLAIN, ...style };
+  return { ...STYLES.ink, ...style };
 }

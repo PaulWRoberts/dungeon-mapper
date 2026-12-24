@@ -36,7 +36,7 @@ test('a ring of water leaves an island', () => {
   const loops = shoreOf(round);
   assert.equal(loops.length, 2);
   assert.ok(loops.some((l) => inside([8, 8], l) && area(l) < 6));
-  assert.match(drawDungeonMap(map(...round)).svg, /fill-rule="evenodd"/);
+  assert.match(drawDungeonMap(map(...round), { style: 'classic' }).svg, /fill-rule="evenodd"/);
 });
 
 test('one pool alone keeps the shore it was drawn with', () => {

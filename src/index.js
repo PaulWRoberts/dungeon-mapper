@@ -7,12 +7,14 @@
 // grows: every hand-drawn mark comes from its own place on the paper.
 
 import { LIMIT, PAGE, UNIT, extent, smoothPath, unpack } from './geometry.js';
+import { penCircle, penHead, penTilt } from './pen.js';
 import { drawLayers, isPainted } from './layers.js';
 import { fromShapes, toShapes } from './plan.js';
 import { styleOf } from './styles.js';
 import { el, escape } from './svg.js';
 
 export { drawLayers, drawStamp } from './layers.js';
+export { penCircle, penTilt } from './pen.js';
 export { planArt } from './planart.js';
 export { PALETTE, STAMPS, STAMP_NAMES, TRAPPABLE, TURNED, WIDEST_DOOR, stampTitle } from './stamps.js';
 export { STYLES } from './styles.js';
@@ -31,6 +33,12 @@ const words = (font, text) => escape(font.caps ? String(text).toUpperCase() : te
 function drawLabel({ x, y, text }, style) {
   const font = style.labelFont;
   const said = String(text).trim();
+  if (style.walls === 'pen' && !isPainted(style)) {
+    const numbered = style.badges && isNumber(said);
+    const across = numbered ? x + 5 : x;
+    return (numbered ? el('path', { d: penCircle(across, y - 5, 6 + said.length * 2.2), fill: style.ink, 'data-part': 'badge' }) : '')
+      + el('text', { x: across, y, 'text-anchor': numbered ? 'middle' : null, fill: style.label, ...lettering(font), transform: `rotate(${penTilt(x, y, numbered ? 12 : 4)} ${across} ${y})` }, words(font, said));
+  }
   if (style.badges && isNumber(said)) {
     const r = Math.max(7, font.size * 0.38 * (0.7 + said.length * 0.28));
     return el('circle', { cx: x + r * 0.75, cy: y - font.size * 0.32, r, fill: '#fbf8f1', stroke: style.ink, 'stroke-width': 1.1, 'data-part': 'badge' })
@@ -42,6 +50,7 @@ function drawLabel({ x, y, text }, style) {
 
 /** The title band: the map's name, a north arrow and a scale bar three squares long. */
 function drawHead([x0, y0, x1], title, feet, style) {
+  if (style.walls === 'pen' && !isPainted(style)) return penHead([x0, y0, x1], title, feet, style);
   const { ink, titleFont: font } = style;
   const bar = 3 * UNIT;
   const bx = x1 - 14 - bar - 62;

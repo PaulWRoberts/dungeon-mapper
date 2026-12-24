@@ -1,6 +1,6 @@
 {
   "name": "dungeon-mapper",
-  "version": "0.6.1",
+  "version": "0.7.0",
   "description": "Draws old-school dungeon maps as SVG, and turns the strokes of a pointer into rooms, passages, doors and caves. Five styles, no dependencies; runs in the browser and in Node.",
   "keywords": ["dungeon", "map", "mapper", "map-editor", "graph-paper", "svg", "ttrpg", "rpg", "crosshatch"],
   "license": "MIT",
