@@ -149,16 +149,16 @@ test('stairs turn to fit a slanted passage, and lean anywhere with the shortcut'
   assert.ok(stampBox(best(leaning).stamps[0])[2] > 5.5);
 });
 
-test('a straight channel has square ends and a width', () => {
-  const found = draw(room(), 'water', [2.5, 3.5], [7.5, 6.5], shortcut);
-  assert.equal(names(found)[0], 'Channel 10′ wide');
-  const plan = kept(option(found, 'Channel 20′ wide').plan);
-  assert.deepEqual([plan.water[0].straight, plan.water[0].width], [true, 2]);
-  assert.ok(waterAt(plan, [5, 5]) === 0 && toShapes(plan).find((s) => s.kind === 'water').points.length === 4);
-  assert.equal(planArt(plan).water[0].d.match(/[ML]/g).length, 2);
-  const plain = draw(room(), 'water', [2.5, 3.5], [7.5, 6.5]);
-  assert.equal(best(plain).water[0].straight, undefined);
-  assert.equal(option(plain, 'Straight channel').plan.water[0].straight, true);
+test('water has no slanted reading, and a channel already on a map keeps its square ends', () => {
+  const drag = [room(), 'water', [2.5, 3.5], [7.5, 6.5]];
+  assert.deepEqual(names(draw(...drag, shortcut)), names(draw(...drag)));
+  assert.ok(!names(draw(...drag)).some((n) => /channel/i.test(n)));
+  const plan = room();
+  plan.water.push(...fromShapes([{ kind: 'water', what: 'stream', points: [50, 70, 100, 60], width: 20, straight: true }]).water);
+  const wide = kept(option(draw(plan, 'water', [5, 5]), 'Channel 20′ wide').plan);
+  assert.deepEqual([wide.water[0].straight, wide.water[0].width], [true, 2]);
+  assert.ok(waterAt(wide, [5, 5]) === 0 && toShapes(wide).find((s) => s.kind === 'water').points.length === 4);
+  assert.equal(planArt(wide).water[0].d.match(/[ML]/g).length, 2);
 });
 
 test('a room moves with its slanted walls', () => {

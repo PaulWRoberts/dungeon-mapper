@@ -152,7 +152,7 @@ negative, and a map can reach from (-80, -60) to (120, 90).
 | `slants` | walls at a slant, `{a, b, gaps, doors, open, was}`, each from one corner of the grid to another. Put them up with a `Stroke`, which also works out `parts` |
 | `parts` | a `Map` from a square that is only partly floor to the outline of the part that is. The square is in `floor` too |
 | `caves` | free outlines, `{what, points, gaps, doors}`: a `cave`, a `round` room, a slanted `passage`, or `rock` (a column in a floor) |
-| `water` | `{what, points, width, straight}`: a `pool`'s outline, or the middle of a `stream`; a `straight` one is a channel |
+| `water` | `{what, points, width, straight}`: a `pool`'s outline, or the middle of a `stream`; a `straight` one is a channel. Water that overlaps is drawn as one body, and each keeps its own entry |
 | `stamps` | `{name, x, y, width, length, turn, flip, trapped}`, centred on (x, y). `turn` is in whole degrees |
 | `labels` | `{x, y, text}` |
 | `pens` | freehand lines |
@@ -218,15 +218,15 @@ as buttons, and picking one is only drawing its plan instead. Some options have
 | `floor` | drags out rooms and passages, slanted ones too; a tap on a wall offers doors and openings |
 | `cave` | a loop makes a cave, or a rock column inside a floor |
 | `wall` | follows the grid, or runs at any slant when dragged straight across it; it can cut a room's corner off |
-| `water` | a loop is a pool, a line a stream or a straight channel |
+| `water` | a loop is a pool, a line a stream; drawn over other water, it joins it |
 | `stamp` | places the `stamp` in its options: doors find a wall, stairs run the way they are dragged, and turn to fit a slanted passage |
 | `erase` | rubs out walls, doors and stamps, or takes a box of floor away |
 | `move` | drags a wall, a door, a stamp, a cave's edge, or a room, whose passages stretch to stay joined |
 
 Pass `diagonal: true`, for a key held down, and the stroke's slanted reading
-comes first: a slanted passage, a corner cut off, slanted stairs or bridge, a
-straight channel. `stroke.diagonal` can change while the pointer is down. The
-same readings are always among the options, so touch needs no key.
+comes first: a slanted passage, a corner cut off, or slanted stairs
+or bridge. `stroke.diagonal` can change while the pointer is down. The same
+readings are always among the options, so touch needs no key.
 
 The names, notes and stamp titles are in English.
 

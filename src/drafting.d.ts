@@ -29,7 +29,7 @@ export interface StrokeOptions {
   stamp?: StampName;
   /** The way the pointer was going as it came down, in squares. */
   lean?: Point | null;
-  /** Read the stroke at a slant first: a slanted passage, stairs or bridge, a cut corner, a straight channel. For a shortcut key. */
+  /** Read the stroke at a slant first: a slanted passage, stairs or bridge, a cut corner. For a shortcut key. */
   diagonal?: boolean;
   /** A square's side in feet. Default 10. */
   feet?: number;

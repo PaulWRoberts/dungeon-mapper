@@ -138,7 +138,7 @@ export function drawLayers(given, { style: wanted, id: name = 'map', paper = PAG
   }
   if (art.water.length) {
     defs.push(el('clipPath', { id: id('floors') }, el('path', { d: art.floor }), caveShapes()),
-      art.water.map((w, i) => (w.what === 'pool' ? el('clipPath', { id: id(`pool-${i}`) }, el('path', { d: w.d })) : '')));
+      art.water.map((w, i) => (w.what === 'pool' ? el('clipPath', { id: id(`pool-${i}`) }, el('path', { d: w.d, 'clip-rule': 'evenodd' })) : '')));
   }
 
   // ── the rock and the floors ─────────────────────────────────────────────
@@ -220,7 +220,7 @@ export function drawLayers(given, { style: wanted, id: name = 'map', paper = PAG
       }
       parts.push(path({ stroke: ink, 'stroke-width': 0.8, 'stroke-dasharray': '9 13 4 8', opacity: 0.8 }));
     }
-    over.push(el('g', { 'clip-path': w.inside ? url('floors') : null, fill: 'none', 'stroke-linejoin': 'round', 'data-water': w.what, 'data-part': 'water' }, parts));
+    over.push(el('g', { 'clip-path': w.inside ? url('floors') : null, fill: 'none', 'fill-rule': 'evenodd', 'stroke-linejoin': 'round', 'data-water': w.what, 'data-part': 'water' }, parts));
   });
   if (laid && floorGrid === 'floors') {
     over.push(el('g', { 'clip-path': url('shaded'), mask: rocks.length ? url('rocks') : null },
