@@ -214,15 +214,49 @@ export function shoreOf(waters) {
   return joinedShore(waters.map(textOf).join('|'), waters);
 }
 
-const deeper = remembered((loops, depths) => {
+/** How far each point is from the nearest shore: `at(point)` in squares, less
+ *  than nothing on dry land and never more than about `most`, and
+ *  `lines(depth)`, the outlines of what is at least that far out. */
+export function soundings(loops, most) {
   const g = gridOver(boxOf(loops.map(boxAround)));
-  const most = Math.max(...depths) + 2 * g.step;
-  const far = new Float32Array(g.wide * g.high).fill(most);
-  for (const loop of loops) measure(g, far, loop, true, most);
+  const far = new Float32Array(g.wide * g.high).fill(most + 2 * g.step);
+  for (const loop of loops) measure(g, far, loop, true, most + 2 * g.step);
   const on = flood(g, loops);
   for (let i = 0; i < far.length; i += 1) if (!on[i]) far[i] = -far[i];
-  return depths.map((depth) => trace(g, far, depth).map(settle));
-});
+  return {
+    at([x, y]) {
+      const [u, v] = [(x - g.x) / g.step, (y - g.y) / g.step];
+      const [i, j] = [Math.floor(u), Math.floor(v)];
+      if (i < 0 || j < 0 || i + 1 >= g.wide || j + 1 >= g.high) return -Infinity;
+      const [n, a, b] = [j * g.wide + i, u - i, v - j];
+      return (far[n] * (1 - a) + far[n + 1] * a) * (1 - b) + (far[n + g.wide] * (1 - a) + far[n + g.wide + 1] * a) * b;
+    },
+    lines: (depth) => trace(g, far, depth).map(settle),
+  };
+}
+
+const deeper = remembered((loops, depths) => depths.map(soundings(loops, Math.max(...depths)).lines));
+
+/** The shore of the water that shows on a plan's floors: `loops` cut back to
+ *  them, so walls and columns standing in the water have a shore too. */
+export function wetShore(plan, loops) {
+  const box = boxOf(loops.map(boxAround));
+  const g = gridOver(box);
+  const on = flood(g, loops);
+  // a whole outline at a time: asking after each point is far slower
+  const near = plan.caves.filter((c) => { const b = boxAround(c.points); return b[0] <= box[2] && b[2] >= box[0] && b[1] <= box[3] && b[3] >= box[1]; });
+  const over = (what) => near.filter((c) => (c.what === 'rock') === what).map((c) => flood(g, [c.points]));
+  const [floors, rocks] = [over(false), over(true)];
+  const dug = { ...plan, caves: [] };
+  let cut = false;
+  for (let n = 0; n < on.length; n += 1) {
+    if (!on[n]) continue;
+    const dry = rocks.some((r) => r[n])
+      || !(floors.some((f) => f[n]) || onFloor(dug, [g.x + (n % g.wide) * g.step, g.y + Math.floor(n / g.wide) * g.step]));
+    if (dry) { on[n] = 0; cut = true; }
+  }
+  return cut ? trace(g, on, 0.5).map(settle) : loops;
+}
 
 /** The lines a water's depth runs along: for each of `depths` (squares from
  *  the nearest shore), the outlines of what is at least that far out. */

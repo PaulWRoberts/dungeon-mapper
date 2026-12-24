@@ -57,16 +57,16 @@ export const STYLES = {
   },
   'carved-stone': {
     ...PLAIN, name: 'Carved Stone',
-    paper: '#948a7b', grid: '#6f675d', gridMajor: '#6f675d', ink: '#17130f', inkWidth: 1.7,
+    paper: '#948a7b', grid: '#6f675d', gridMajor: '#6f675d', ink: '#17130f', inkWidth: 2.2,
     rock: '#ded2ba', rockWidth: 4, rockOpacity: 0.75, rockEdge: 'bevel', floor: '#e3dcd1', floorGrid: 'floors',
     walls: 'carved', shade: '#1d1712', debris: true,
-    water: '#8bb4bb', waterInk: '#1f3d48', label: '#17130f', labelHalo: '#e9e0cf', badges: true,
+    water: '#bfe4ec', waterInk: '#16303c', label: '#17130f', labelHalo: '#e9e0cf', badges: true,
     labelFont: { family: SANS, weight: 700, size: 12.6 },
     titleFont: { family: CAPS, weight: 400, spacing: 0.06, size: 19 },
     textures: {
       paper: { file: 'stone-rock.webp', size: 16 },
       floor: { file: 'stone-floor.webp', size: 12 },
-      water: { file: 'stone-water.webp', size: 12 },
+      water: { file: 'stone-water.webp', size: 12, opacity: 0.5 },
     },
   },
 };
