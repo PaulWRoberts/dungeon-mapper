@@ -15,6 +15,7 @@ import { recall } from './memory.js';
 import { onFloor } from './plan.js';
 import { debris, handGrid, hatching, planArt } from './planart.js';
 import { levelTransform, printedParts, stampParts, stampShade, stampTitle, stampTransform } from './stamps.js';
+import { shallows } from './shallows.js';
 import { bricks, contours, rings, ripples, stipple } from './stipple.js';
 import { styleOf } from './styles.js';
 import { el, escape } from './svg.js';
@@ -81,6 +82,9 @@ export function drawLayers(given, { style: wanted, id: name = 'map', paper = PAG
   const water = style.water ?? '#dbe7ee';
   const waterInk = style.waterInk ?? ink;
   const { caves, rocks } = art;
+  // old parchment's water has a shore of its own, drawn by hand
+  const inked = laid && rockEdge === 'hatch' ? shallows(plan) : null;
+  const waters = inked ? art.water.map((w, i) => (inked[i].shore ? { ...w, what: 'pool', d: inked[i].shore } : w)) : art.water;
   const caveShapes = (attrs = {}) => caves.map((c) => el('path', { d: c.d, ...attrs }));
   const rockShapes = (attrs = {}) => rocks.map((r) => el('path', { d: r.d, ...attrs }));
   const floors = (fill, opacity) => el('g', { fill, opacity }, el('path', { d: art.floor }), caveShapes());
@@ -137,10 +141,10 @@ export function drawLayers(given, { style: wanted, id: name = 'map', paper = PAG
       }
     });
   }
-  if (art.water.length) {
+  if (waters.length) {
     defs.push(el('clipPath', { id: id('floors') }, el('path', { d: art.floor }), caveShapes()),
       carved && el('filter', { id: id('banks'), filterUnits: 'userSpaceOnUse', ...page }, el('feGaussianBlur', { stdDeviation: 3 })),
-      art.water.map((w, i) => (w.what === 'pool' ? el('clipPath', { id: id(`pool-${i}`) }, el('path', { d: w.d, 'clip-rule': 'evenodd' })) : '')));
+      waters.map((w, i) => (w.what === 'pool' ? el('clipPath', { id: id(`pool-${i}`) }, el('path', { d: w.d, 'clip-rule': 'evenodd' })) : '')));
   }
 
   // ── the rock and the floors ─────────────────────────────────────────────
@@ -195,7 +199,7 @@ export function drawLayers(given, { style: wanted, id: name = 'map', paper = PAG
   const swirls = carved ? currents(plan, kept) : null;
   const flow = hand && !carved ? ripples(plan) : null;
   const ringed = printed ? rings(plan) : null;
-  art.water.forEach((w, i) => {
+  waters.forEach((w, i) => {
     // the shore, then broken lines following it in, as printed maps draw water
     const { d } = w;
     const path = (attrs) => el('path', { d, ...attrs });
@@ -225,6 +229,10 @@ export function drawLayers(given, { style: wanted, id: name = 'map', paper = PAG
         parts.push(path({ d: w.rim ?? d, stroke: ink, 'stroke-width': w.width + 1.3, 'stroke-linecap': cap }), path({ stroke: wet, 'stroke-width': w.width - 1.3, 'stroke-linecap': cap }));
       }
       parts.push(el('path', { d: flow[i], stroke: waterInk, 'stroke-width': 0.8, 'stroke-linecap': 'round' }));
+    } else if (inked) {
+      if (w.what === 'pool') parts.push(path({ fill: water, stroke: ink, 'stroke-width': inkWidth * 0.75 }));
+      else parts.push(path({ d: w.rim ?? d, stroke: ink, 'stroke-width': w.width + inkWidth * 0.75, 'stroke-linecap': cap }), path({ stroke: water, 'stroke-width': w.width - inkWidth * 0.75, 'stroke-linecap': cap }));
+      parts.push(el('path', { d: inked[i].lines, stroke: waterInk, 'stroke-width': 1, 'stroke-linecap': 'round', 'data-part': 'shallows' }));
     } else if (ringed && w.what === 'pool') {
       parts.push(path({ fill: water, ...shore }), el('path', { d: ringed[i], stroke: ink, 'stroke-width': 1 }));
     } else if (w.what === 'pool') {
@@ -237,7 +245,7 @@ export function drawLayers(given, { style: wanted, id: name = 'map', paper = PAG
       }
       parts.push(path({ stroke: ink, 'stroke-width': 0.8, 'stroke-dasharray': '9 13 4 8', opacity: 0.8 }));
     }
-    over.push(el('g', { 'clip-path': w.inside ? url('floors') : null, mask: laid && rocks.length ? url('rocks') : null, fill: 'none', 'fill-rule': 'evenodd', 'stroke-linejoin': 'round', 'data-water': w.what, 'data-part': 'water' }, parts));
+    over.push(el('g', { 'clip-path': w.inside ? url('floors') : null, mask: laid && rocks.length ? url('rocks') : null, fill: 'none', 'fill-rule': 'evenodd', 'stroke-linejoin': 'round', 'data-water': art.water[i].what, 'data-part': 'water' }, parts));
   });
   if (laid && floorGrid === 'floors') {
     over.push(el('g', { 'clip-path': url('shaded'), mask: rocks.length ? url('rocks') : null },
