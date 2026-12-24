@@ -106,6 +106,7 @@ export function drawDungeonMap(map, { style: wanted = 'ink', size = 20, page = n
     under,
     // on dotted rock the grid lies under the pen's marks, not across them
     printed && !byHand && el('rect', { ...sheet, fill: fills.grid, 'data-part': 'grid', style: painted && style.rockEdge === 'stipple' ? 'mix-blend-mode:multiply' : null }),
+    style.textures.edges?.url && el('image', { ...whole, href: style.textures.edges.url, opacity: style.textures.edges.opacity, preserveAspectRatio: 'none', 'data-part': 'edges' }),
     el('rect', { ...sheet, fill: 'none', stroke: style.gridMajor, 'stroke-width': 1.1 }),
     el('g', { fill: 'none', stroke: style.ink, 'stroke-width': style.inkWidth, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' },
       solid && pens.map((d) => el('path', { d, stroke: style.floor, 'stroke-width': style.inkWidth + 2.4 })),

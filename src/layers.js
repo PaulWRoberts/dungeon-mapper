@@ -99,6 +99,7 @@ export function drawLayers(given, { style: wanted, id: name = 'map', paper = PAG
         el('path', { d: `M${UNIT * 5} 0H0V${UNIT * 5}`, fill: 'none', stroke: style.gridMajor, 'stroke-width': 1.1 })),
     );
     for (const [kind, t] of Object.entries(textures)) {
+      if (kind === 'edges') continue;             // stretched over a page, not tiled
       const size = (t.size ?? 4) * UNIT;
       defs.push(el('pattern', { id: id(`texture-${kind}`), width: size, height: size, patternUnits: 'userSpaceOnUse' },
         el('image', { href: t.url, width: size, height: size, preserveAspectRatio: 'none' })));

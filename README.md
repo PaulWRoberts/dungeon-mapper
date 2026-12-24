@@ -85,8 +85,8 @@ drawDungeonMap(plan, { style: { ...STYLES.stipple, ink: '#4a2c17', rock: '#4a2c1
 
 ### Textures
 
-Carved Stone and Classic can use the small pictures in `textures/`; without them
-they draw in flat colours. Serve that folder from your site and say where:
+Carved Stone, Classic and Crosshatch can use the small pictures in `textures/`;
+without them they draw in flat colours. Serve that folder from your site and say where:
 
 ```js
 drawDungeonMap(plan, { style: 'carved-stone', textures: '/textures' });
@@ -96,12 +96,16 @@ drawDungeonMap(plan, { style: 'carved-stone', textures: '/textures' });
 that is shown through `<img>` or saved as a file, give `data:` URLs, as
 [`examples/draw.mjs`](examples/draw.mjs) does.
 
+Crosshatch's darkened edges are one picture stretched over the whole page.
+`drawDungeonMap` lays it; with `drawLayers`, lay it on your page yourself.
+
 The folder also has pictures no style uses by itself:
 
 | Picture | What it is |
 |---|---|
 | `vinyl.webp` | a wipe-clean mat, to lay as the paper; it tiles |
 | `detail-cup-ring.webp` | a coffee ring, on a clear ground |
+| `detail-foxing.webp` | a patch of brown age spots, on a clear ground |
 | `detail-paper-fold.webp` | a faint crease, on a clear ground |
 | `detail-marker-ghost.webp` | a map badly wiped off a mat, on a clear ground |
 
