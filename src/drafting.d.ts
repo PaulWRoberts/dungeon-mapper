@@ -39,7 +39,7 @@ export interface StrokeOptions {
 
 /** What to draw while the pointer is down. */
 export interface Showing {
-  /** The map as it would be. */
+  /** The map as letting go now would leave it; null when nothing would change. */
   plan?: Plan | null;
   /** Squares to mark, by two corners. */
   box?: [Point, Point] | null;

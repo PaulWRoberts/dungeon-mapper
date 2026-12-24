@@ -208,6 +208,9 @@ plan = options[picked].plan;                            // the likeliest reading
 options.map((option) => option.name);                   // ['Room', 'Round room']
 ```
 
+`shows().plan` is the map as letting go at that moment would leave it, with every
+tool; it is null when nothing would change.
+
 `plan` is never changed; every option carries a whole new one. Offer the others
 as buttons, and picking one is only drawing its plan instead. Some options have
 `more()`, what to offer next once they are picked, and some are switches, with
