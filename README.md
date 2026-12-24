@@ -85,9 +85,14 @@ import { drawDungeonMap, STYLES } from 'dungeon-mapper';
 drawDungeonMap(plan, { style: { ...STYLES.stipple, ink: '#4a2c17', rock: '#4a2c17' } });
 ```
 
+Pen and Paper is a map as someone at the table would draw it: a ballpoint on green
+graph paper, with walls that run past their corners and get gone over twice,
+wavy water and ringed room numbers. Any style with no `rock` or `floor` can be
+drawn that way with `walls: 'pen'`.
+
 ### Textures
 
-Modern Module, Classic Module and Ink and Parchment can use the small pictures in `textures/`;
+Pen and Paper, Modern Module, Classic Module and Ink and Parchment can use the small pictures in `textures/`;
 without them they draw in flat colours. Serve that folder from your site and say where:
 
 ```js
@@ -131,13 +136,13 @@ The styles name these fonts but don't load or include them. All are free on
 Google Fonts under the SIL Open Font License. Without them, the lettering falls
 back to a system font.
 
-- **Ink:** IM Fell English
+- **Pen and Paper:** Reenie Beanie, for its stamps' letters too
 - **Classic Module, Ink and Parchment, Stippled Ink:** Alegreya Sans SC
 - **Modern Module:** IM Fell English SC, and Alegreya Sans SC for labels
-- **Every style:** IM Fell English, for the letters on stamps
+- **Every other style:** IM Fell English, for the letters on stamps
 
 ```html
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans+SC:wght@700;800&family=IM+Fell+English:ital@0;1&family=IM+Fell+English+SC&display=swap">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans+SC:wght@700;800&family=IM+Fell+English:ital@0;1&family=IM+Fell+English+SC&family=Reenie+Beanie&display=swap">
 ```
 
 A page's fonts don't reach an SVG shown through `<img>` or opened as a file.

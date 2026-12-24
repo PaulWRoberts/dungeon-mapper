@@ -12,6 +12,7 @@ import { boxed } from './boxes.js';
 import { PAGE, UNIT } from './geometry.js';
 import { currents } from './currents.js';
 import { recall } from './memory.js';
+import { penned } from './pen.js';
 import { onFloor } from './plan.js';
 import { debris, handGrid, hatching, planArt } from './planart.js';
 import { levelTransform, printedParts, stampParts, stampShade, stampTitle, stampTransform } from './stamps.js';
@@ -109,6 +110,16 @@ export function drawLayers(given, { style: wanted, id: name = 'map', paper = PAG
       defs.push(el('pattern', { id: id(`texture-${kind}`), width: size, height: size, patternUnits: 'userSpaceOnUse' },
         el('image', { href: t.url, width: size, height: size, preserveAspectRatio: 'none' })));
     }
+  }
+  const fills = () => {
+    const texture = (kind) => (textures[kind] ? url(`texture-${kind}`) : null);
+    return { grid: lines ? null : url('grid'), paper: texture('paper'), rock: texture('rock') };
+  };
+  if (!isPainted(style) && style.walls === 'pen') {
+    // drawn by hand, line by line: nothing to mask, and nothing painted over
+    const over = penned(plan, art, style, kept);
+    kept.done();
+    return { defs: defs.join(''), under: '', over, fills: fills() };
   }
   if (laid) {
     defs.push(mask('open', el('path', { d: art.mouths, fill: '#000' }),
@@ -280,7 +291,5 @@ export function drawLayers(given, { style: wanted, id: name = 'map', paper = PAG
   over.push(art.stamps.map((s) => drawStamp(s, { ...look, paper: carved ? style.labelHalo : paperColour })));
 
   kept.done();
-  const texture = (kind) => (textures[kind] ? url(`texture-${kind}`) : null);
-  return { defs: defs.flat(Infinity).join(''), under, over: over.flat(Infinity).join(''),
-    fills: { grid: lines ? null : url('grid'), paper: texture('paper'), rock: texture('rock') } };
+  return { defs: defs.flat(Infinity).join(''), under, over: over.flat(Infinity).join(''), fills: fills() };
 }

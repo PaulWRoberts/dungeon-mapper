@@ -28,7 +28,7 @@ export interface Texture {
   opacity?: number;
 }
 
-/** A style: plain data. Anything left out is as in Ink. */
+/** A style: plain data. Anything left out is as in Pen and Paper. */
 export interface Style {
   name?: string;
   paper?: string;
@@ -46,8 +46,9 @@ export interface Style {
   floor?: string | null;
   /** The grid all over the page, ruled on the floors by hand, or printed on the floors alone. */
   floorGrid?: 'printed' | 'hand' | 'floors';
-  /** Walls true, all a little off true, or only caves rough (`carved`, `printed`). */
-  walls?: 'ruled' | 'hand' | 'carved' | 'printed';
+  /** Walls true, all a little off true, or only caves rough (`carved`, `printed`).
+   *  `pen` draws the whole map by hand, stamps and labels too, on a page with no rock or floors. */
+  walls?: 'ruled' | 'hand' | 'carved' | 'printed' | 'pen';
   /** What walls and standing stamps cast on the floor. */
   shade?: string | null;
   /** Pebbles on the floors of caves. */
@@ -156,8 +157,16 @@ export interface PlanArt {
   water: { d: string; what: 'pool' | 'stream'; width: number; inside: boolean; straight?: boolean; rim?: string }[];
   doors: (Door & { x: number; y: number; turn: number })[];
   stamps: Stamp[];
+  /** The bits of `floor` that reach on into a cave or a round room. */
+  joins: string;
 }
 export function planArt(plan: Plan, walls?: Style['walls']): PlanArt;
+
+/** For labels of your own on a `walls: 'pen'` page, in units: the ring drawn
+ *  round a room's number, an outline to fill with ink; and the degrees a word
+ *  written at a point leans, `most` (12) being all the way from side to side. */
+export function penCircle(x: number, y: number, r: number): string;
+export function penTilt(x: number, y: number, most?: number): number;
 
 export const STYLES: Record<StyleId, Style>;
 /** Every stamp, and its English name. */
