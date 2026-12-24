@@ -43,7 +43,7 @@ test('hatching keeps to the rock by the walls, and stays put as the map grows', 
 
 test('caves are strewn and dotted, worked rooms ruled', () => {
   const plan = room(empty(), [0, 0], [3, 3]);
-  assert.deepEqual(debris(plan), { stones: '', grit: '' });
+  assert.deepEqual(debris(plan), { stones: '', grit: '', specks: '' });
   assert.equal(handGrid(plan).dotted, '');
   assert.ok(points(handGrid(plan).ruled).length >= 24);
   plan.caves.push({ what: 'cave', points: even([[10, 10], [20, 10], [20, 18], [10, 18]]), gaps: [], doors: [] });

@@ -71,6 +71,19 @@ function handSeg(edge) {
   const [way, x, y] = parseEdge(edge);
   return `M${[0, 0.25, 0.5, 0.75, 1].map((t) => wobble(way === 'h' ? [x + t, y] : [x, y + t], SHAKE).map((v) => n1(v * U)).join(' ')).join('L')}`;
 }
+/** A cave's edge as if chipped out: knobs of floor worn into the rock, with
+ *  sharp points of rock left between them. */
+function chippedLoop(points) {
+  const line = along(soften(points, true), 0.13, true);
+  const n = line.length;
+  const out = line.reduce((sum, [x, y], i) => { const [a, b] = line[(i + 1) % n]; return sum + x * b - a * y; }, 0) > 0 ? 1 : -1;
+  return loop(line.map((p, i) => {
+    const [a, b] = [line[(i + n - 2) % n], line[(i + 2) % n]];
+    const l = dist(a, b) || 1;
+    const by = (Math.abs(noise(p[0] * 1.35, p[1] * 1.35, 7) - 0.5) * 0.5 + Math.abs(noise(p[0] * 3.1, p[1] * 3.1, 8) - 0.5) * 0.2 - 0.1) * out;
+    return wobble([p[0] + ((b[1] - a[1]) / l) * by, p[1] - ((b[0] - a[0]) / l) * by], 0.07, 1.5);
+  }));
+}
 /** An outline by hand: a natural one lumpy, a built one nearly true. */
 const handLoop = (points, rough) => loop(along(soften(points, true), rough ? 0.2 : 0.3, true)
   .map((p) => (rough ? wobble(wobble(p, 0.1, 1.5), 0.045, 4.3) : wobble(p, SHAKE))));
@@ -109,7 +122,8 @@ function runs(s) {
  * edge looks out on), `caves` ([{d, what, gaps: [{x, y, r}]}], rock columns
  * apart in `rocks`), `water` ([{d, what, width, inside}], a body each: waters
  * that overlap are one `pool`, any island in it a loop of its own to fill
- * `evenodd`; a straight channel's with `rim`, its shore's longer line), `doors` and
+ * `evenodd`, and with `carved` walls a stream alone is one too, for its shore;
+ * a straight channel's with `rim`, its shore's longer line), `doors` and
  * `stamps` (as stamps.js draws them, x and y in units). `hand` is a
  * style's `walls`: `hand` draws walls and shores as a pen would, a little
  * off true, and `carved` and `printed` only the natural ones.
@@ -118,6 +132,7 @@ export function planArt(given, walls = 'ruled') {
   const plan = boxed(given);
   const hand = walls !== 'ruled';
   const seg = walls === 'hand' ? handSeg : straightSeg;
+  const natural = (points) => (walls === 'carved' ? chippedLoop(points) : handLoop(points, true));
   let [rim, loose, bare, open] = ['', '', '', ''];
   const mouths = new Set();
   const doors = [];
@@ -197,10 +212,10 @@ export function planArt(given, walls = 'ruled') {
   const caves = [];
   const rocks = [];
   for (const c of plan.caves) {
-    if (c.what === 'rock') { rocks.push({ d: hand ? handLoop(c.points, true) : loop(c.points) }); continue; }
+    if (c.what === 'rock') { rocks.push({ d: hand ? natural(c.points) : loop(c.points) }); continue; }
     const straight = c.what === 'passage';
     const r = straight ? Math.min(0.45, stripWidth(c) / 2 - 0.02) : 0.45;
-    caves.push({ d: (walls === 'hand' && !straight) || (hand && c.what === 'cave') ? handLoop(c.points, c.what === 'cave') : loop(c.points, straight), what: c.what, gaps: c.gaps.map(([x, y]) => ({ x: x * U, y: y * U, r: r * U })) });
+    caves.push({ d: hand && c.what === 'cave' ? natural(c.points) : walls === 'hand' && !straight ? handLoop(c.points) : loop(c.points, straight), what: c.what, gaps: c.gaps.map(([x, y]) => ({ x: x * U, y: y * U, r: r * U })) });
     for (const d of c.doors) {
       if (d.turn != null) { doors.push({ ...d, x: d.x * U, y: d.y * U }); continue; }
       const n = c.points.length;
@@ -212,8 +227,9 @@ export function planArt(given, walls = 'ruled') {
   const water = bodies(plan).map(({ parts, inside }) => {
     const waters = parts.map((i) => plan.water[i]);
     const [w] = waters;
-    if (waters.length > 1 || w.what === 'pool') {
-      return { what: 'pool', width: U, inside, d: shoreOf(waters).map((points) => (hand ? handLoop(points, true) : loop(points))).join('') };
+    // a carved style shades every shore, so a stream alone has an outline too
+    if (waters.length > 1 || w.what === 'pool' || (walls === 'carved' && !w.straight)) {
+      return { what: 'pool', width: (w.what === 'pool' ? 2 : Math.max(...waters.map((o) => o.width ?? 1))) * U, inside, d: shoreOf(waters).map((points) => (hand ? handLoop(points, true) : loop(points))).join('') };
     }
     return { what: 'stream', width: (w.width ?? 1) * U, inside,
       d: smoothPath((hand ? along(soften(w.points), 0.3).map((p) => wobble(p, 0.05)) : w.points).map((p) => p.map((v) => n1(v * U)))),
@@ -364,20 +380,21 @@ function pebble([x, y], r, next) {
 }
 
 /** Pebbles and grit on the floor of natural caves, thickest by the walls:
- *  {stones, grit}, each an SVG path. */
-export function debris(plan, { keep } = recall(null, plan)) {
-  const all = ['', ''];
+ *  {stones, grit, specks}, each an SVG path. `inked` is for printed maps'
+ *  floors: flecks of ink of every size, in clusters, and few whole pebbles. */
+export function debris(plan, { keep } = recall(null, plan), inked = false) {
+  const all = ['', '', ''];
   for (const [n, c] of plan.caves.entries()) {
     if (c.what !== 'cave' || area(c.points) < 1) continue;
     const box = boxAround(c.points);
-    keep('debris', `${n} ${c.points}`, box, () => strewn(plan, c, n, box)).forEach((d, i) => { all[i] += d; });
+    keep(inked ? 'specks' : 'debris', `${n} ${c.points}`, box, () => strewn(plan, c, n, box, inked)).forEach((d, i) => { all[i] += d; });
   }
-  return { stones: all[0], grit: all[1] };
+  return { stones: all[0], grit: all[1], specks: all[2] };
 }
 
-/** One cave's: [stones, grit]. Where caves overlap, the first has the floor. */
-function strewn(plan, c, n, [x0, y0, x1, y1]) {
-  let [stones, grit] = ['', ''];
+/** One cave's: [stones, grit, specks]. Where caves overlap, the first has the floor. */
+function strewn(plan, c, n, [x0, y0, x1, y1], inked) {
+  let [stones, grit, specks] = ['', '', ''];
   const dry = (p) => !plan.stamps.some((s) => dist(p, [s.x, s.y]) < 0.55 * Math.max(s.width, s.length));
   const edge = along(c.points, 0.3, true);
   const step = 0.4;
@@ -390,10 +407,18 @@ function strewn(plan, c, n, [x0, y0, x1, y1]) {
       if (!inOutline(p, c) || plan.caves.some((o, k) => k < n && o.what === 'cave' && inOutline(p, o)) || !onFloor(plan, p) || waterAt(plan, p) >= 0 || !dry(p)) continue;
       const d = edge.reduce((least, q) => Math.min(least, dist(p, q)), Infinity);
       if (d < 0.12 || luck > 0.42 * Math.exp(-(d - 0.12) * 0.9) + 0.05) continue;
-      if (size > 0.62) stones += pebble(p, 0.035 + (size - 0.62) * 0.14, next); else grit += `M${n1(p[0] * U)} ${n1(p[1] * U)}h0.1`;
+      if (inked) {
+        if (size > 0.9) { stones += pebble(p, 0.05 + (size - 0.9) * 0.4, next); continue; }
+        specks += pebble(p, 0.022 + size * 0.03, next);
+        for (let k = next() * 5; k > 1; k -= 1) {
+          const [a, q] = [next() * 6.3, 0.1 + next() * 0.22];
+          const by = [p[0] + Math.cos(a) * q, p[1] + Math.sin(a) * q * 0.6];
+          if (onFloor(plan, by) && waterAt(plan, by) < 0) specks += pebble(by, 0.012 + next() * 0.02, next);
+        }
+      } else if (size > 0.62) stones += pebble(p, 0.035 + (size - 0.62) * 0.14, next); else grit += `M${n1(p[0] * U)} ${n1(p[1] * U)}h0.1`;
     }
   }
-  return [stones, grit];
+  return [stones, grit, specks];
 }
 
 /** The floors' grid ruled by hand: {ruled (worked floors), dotted (natural
