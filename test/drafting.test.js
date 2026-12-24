@@ -192,3 +192,56 @@ test('any stroke leaves a map that keeps, reads back the same, and spoils nothin
   }
   assert.ok(TURNED.has('stairs'));
 });
+
+test('while the pointer is down, every tool shows the map as letting go would leave it', () => {
+  let plan = best(draw(empty(), 'floor', [[2.5, 2.5], [9.5, 9.5]]));
+  plan = best(draw(plan, 'floor', [[9.8, 4.5], [14.5, 4.5]]));
+  plan = best(draw(plan, 'cave', circle(18, 6, 2.5)));
+  plan = best(draw(plan, 'water', circle(7, 7, 1.2)));
+  plan = best(draw(plan, 'wall', [[12, 10], [16, 14]]));
+  plan = best(draw(plan, 'stamp', [[4.5, 4.5]], { stamp: 'statue' }));
+  plan = best(draw(plan, 'stamp', [[10, 4.5]], { stamp: 'door' }));
+  const starts = [[4.5, 4.5], [2.05, 5.5], [10.05, 4.5], [7, 7], [6.5, 3.5], [18, 6], [20.5, 6], [14, 12], [24.5, 14.5], [12.5, 4.5]];
+  const ways = [[0, 0], [3.2, 0.1], [0.1, -2.6], [2.7, 2.4], [-3.3, 1.6]];
+  const tools = [['floor'], ['cave'], ['wall'], ['water'], ['erase'], ['move'], ['stamp', 'door'], ['stamp', 'statue'], ['stamp', 'stairs']];
+  for (const [tool, stamp] of tools) for (const diagonal of [false, true]) for (const from of starts) {
+    const lines = ways.map(([x, y]) => [from, [from[0] + x / 3, from[1] + y / 3], [from[0] + x, from[1] + y]]);
+    for (const line of [...lines, circle(from[0] - 1.3, from[1], 1.3, 9), circle(from[0] - 3, from[1], 3, 9)]) {
+      const stroke = new Stroke(plan, tool, line[0], { stamp, diagonal });
+      for (const p of line) {
+        stroke.move(p);
+        const { options, picked } = stroke.finish();
+        const said = `${tool} ${stamp ?? ''} ${diagonal ? 'with the shortcut ' : ''}from ${from} at ${p}`;
+        assert.equal(ser(stroke.shows().plan ?? plan), ser(options[picked]?.plan ?? plan), said);
+      }
+    }
+  }
+});
+
+test('a cave shows closed as it is drawn, and a column of rock inside a floor', () => {
+  const half = new Stroke(empty(), 'cave', [8, 5]);
+  for (const p of circle(5, 5, 3).slice(0, 13)) half.move(p);
+  assert.ok(onFloor(half.shows().plan, [5, 6.5]) && !onFloor(half.shows().plan, [5, 3.5]));
+  assert.ok(half.shows().trail.length > 5);
+  const floor = best(draw(empty(), 'floor', [[2.5, 2.5], [9.5, 9.5]]));
+  const column = new Stroke(floor, 'cave', [7.5, 6]);
+  for (const p of circle(6, 6, 1.5)) column.move(p);
+  assert.ok(!onFloor(column.shows().plan, [6, 6]));
+});
+
+test('a press on a wall shows the way out it would make, and on a dry room its flood', () => {
+  assert.ok(!new Stroke(room(), 'floor', [5.05, 3.5]).shows().plan.walls.has('v5,3'));
+  assert.ok(!new Stroke(room(), 'wall', [5.05, 3.5]).shows().plan.walls.has('v5,3'));
+  assert.equal(new Stroke(room(), 'water', [3.5, 3.5]).shows().plan.water.length, 1);
+});
+
+test('the line shown is its own each time, so a page sees that it grew', () => {
+  for (const [tool, line] of [['cave', 'trail'], ['water', 'trail'], ['wall', 'path']]) {
+    const stroke = new Stroke(empty(), tool, [2, 2]);
+    stroke.move([5, 2]);
+    const before = stroke.shows()[line];
+    const long = before.length;
+    stroke.move([5, 6]);
+    assert.ok(stroke.shows()[line].length > long && before.length === long, tool);
+  }
+});

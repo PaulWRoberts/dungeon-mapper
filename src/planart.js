@@ -13,7 +13,7 @@ import { along, dist, edges, isDoor, key, middle, onFloor, parseEdge, sides, str
 import { boxed, inOutline } from './boxes.js';
 import { recall } from './memory.js';
 import { floorBeside, onPiece, partEdges, shore } from './slants.js';
-import { bodies, shoreOf } from './water.js';
+import { bodies, isSquare, shoreOf } from './water.js';
 
 const U = UNIT;
 const n1 = (v) => Math.round(v * 10) / 10;
@@ -229,7 +229,7 @@ export function planArt(given, walls = 'ruled') {
     const [w] = waters;
     // a carved style shades every shore, so a stream alone has an outline too
     if (waters.length > 1 || w.what === 'pool' || (walls === 'carved' && !w.straight)) {
-      return { what: 'pool', width: (w.what === 'pool' ? 2 : Math.max(...waters.map((o) => o.width ?? 1))) * U, inside, d: shoreOf(waters).map((points) => (hand ? handLoop(points, true) : loop(points))).join('') };
+      return { what: 'pool', width: (w.what === 'pool' ? 2 : Math.max(...waters.map((o) => o.width ?? 1))) * U, inside, d: shoreOf(waters).map((points) => (isSquare(points) ? loop(points, true) : hand ? handLoop(points, true) : loop(points))).join('') };
     }
     return { what: 'stream', width: (w.width ?? 1) * U, inside,
       d: smoothPath((hand ? along(soften(w.points), 0.3).map((p) => wobble(p, 0.05)) : w.points).map((p) => p.map((v) => n1(v * U)))),

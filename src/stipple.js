@@ -11,7 +11,7 @@ import { floorBeside, onPiece, partEdges } from './slants.js';
 import { inOutline } from './boxes.js';
 import { recall } from './memory.js';
 import { loop, noise, scatter, shores, soften, wobble } from './planart.js';
-import { bodies, depthLines, shoreOf } from './water.js';
+import { bodies, depthLines, isSquare, shoreOf } from './water.js';
 
 const U = UNIT;
 const n1 = (v) => Math.round(v * 10) / 10;
@@ -233,7 +233,7 @@ export function ripples(plan) {
     let d = '';
     if (waters.length > 1 || w.what === 'pool') {
       const shores = shoreOf(waters);
-      const curves = shores.map((points) => along(soften(points, true), 0.1, true));
+      const curves = shores.map((points) => along(isSquare(points) ? points : soften(points, true), 0.1, true));
       const wet = (p) => curves.reduce((on, points) => on !== inside(p, points), false);
       for (const curve of curves) {
         // to whichever side of it the water is

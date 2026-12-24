@@ -15,6 +15,7 @@ import {
   stretch, strip, tidy, waterAt, xy, BOX,
 } from './plan.js';
 import { buildSlants, cornerOf, cutCorner, cutFrom, floorBeside, nearSlant, pieces, rubSlant, samePiece, seat } from './slants.js';
+import { flood, lakeIn, roundIn, squareIn } from './lakes.js';
 import { bodyOf } from './water.js';
 import { STAMP_NAMES, TRAPPABLE, WIDEST_DOOR, TURNED } from './stamps.js';
 
@@ -568,18 +569,21 @@ const NOTES = {
   floor: 'Drag to make floor, or tap for one square. Tap a wall for a way out or a door.',
   cave: 'Draw a loop round the edge of the cave.',
   wall: 'Drag along the grid, or straight across it, to build a wall.',
-  water: 'Draw round a pool, or along a stream.',
+  water: 'Draw along a stream, or tap inside a room or a cave to flood it.',
   door: 'Doors go on a wall, or across a passage.',
   move: 'Start on a wall, a stamp or a label, or inside a room.',
   full: 'There’s no space for it there.',
 };
 
+const nothing = (note) => ({ options: [], picked: 0, note });
+
 export class Stroke {
   /** `tool`: floor, cave, wall, water, stamp, erase or move; `stamp`: the
    *  stamp chosen; `lean`: the way the pointer was going as it came down
-   *  ([dx, dy] in squares); `feet`: a square's side; `diagonal`: read
-   *  the stroke at a slant first, as an editor's shortcut key asks (it may
-   *  change while the pointer is down). */
+   *  ([dx, dy] in squares); `feet`: a square's side; `diagonal`: an
+   *  editor's shortcut key is down (it may change while the pointer is):
+   *  read the stroke at a slant first, with Water as a lake, and with Move
+   *  take just the part held. */
   constructor(plan, tool, from, { stamp = 'door', lean = null, feet = 10, diagonal: slanted = false, labelBox = () => [0, 0, 0, 0] } = {}) {
     Object.assign(this, { diagonal: slanted, plan, tool, from, stamp, lean, feet, labelBox });
     this.at = from;
@@ -602,52 +606,68 @@ export class Stroke {
     if (this.tool === 'erase') this.#rub(p);
   }
 
-  /** What to draw while the pointer is down: {plan, box, red, path,
-   *  trail}: the plan as it would be, a box of squares to mark (in red when
-   *  it is being taken away), the corners a wall runs through, and the line drawn so far. */
+  /** What to draw while the pointer is down: {plan, box, red, area, path,
+   *  trail}: the map as letting go now would leave it (null: nothing would
+   *  change), a box of squares to mark (in red when it is being taken away),
+   *  the box a lake fills ([x0, y0, x1, y1]), the corners a wall runs
+   *  through, and the line drawn so far. What it answers is never changed
+   *  after, so a page can tell a longer line from the last one. */
   shows() {
     const { tool } = this;
     if (tool === 'stamp') {
       const found = this.#stampFound(this.tapped);
       return found ? { plan: found.options[found.picked].plan, box: this.stampBox } : {};
     }
+    const tap = this.#tapFound();
+    if (tap) return { plan: tap.options[tap.picked]?.plan ?? null };
     const list = this.#list();
-    const apply = list?.[list.picked ?? 0]?.apply;
-    const plan = apply && !(this.tapped && (tool === 'wall' || tool === 'move')) ? this.#with(apply) : null;
+    const plan = list ? this.#best(list) : null;
     if (tool === 'floor') return { plan, box: this.box, size: true };
     if (tool === 'erase') return { plan, box: this.rubbed || this.lifted ? null : [cellAt(this.from), cellAt(this.at)], red: true };
-    if (tool === 'wall') return { plan, path: list?.path ?? this.path };
-    if (tool === 'cave' || tool === 'water') return { plan: tool === 'water' ? plan : null, trail: this.trail };
+    if (tool === 'wall') return { plan, path: [...(list?.path ?? this.path)] };
+    if (tool === 'water' && list?.lake) return { plan, area: list.lake, size: true };
+    if (tool === 'cave' || tool === 'water') return { plan, trail: [...this.trail] };
     return { plan };
   }
 
   /** The stroke is done: {options, picked, note}. */
   finish() {
-    const { tool, plan } = this;
-    const nothing = (note) => ({ options: [], picked: 0, note });
+    const { tool } = this;
     if (tool === 'stamp') return this.#stampFound(this.tapped) ?? nothing(DOORS.has(this.stamp) ? NOTES.door : NOTES.floor);
-    if (this.tapped && (tool === 'floor' || tool === 'wall')) {
-      const found = tapOptions(plan, this.at);
-      if (found) return found;
-      if (tool === 'wall') return nothing(NOTES.wall);
-    }
-    if (tool === 'water' && this.tapped) {
-      const i = waterAt(plan, this.at);
-      return i < 0 ? nothing(NOTES.water) : offer(plan, this.#waterOptions(plan.water[i], i));
-    }
-    if (tool === 'move' && this.tapped) return nothing(this.held ? '' : NOTES.move);
+    const tap = this.#tapFound();
+    if (tap) return tap;
     const list = this.#list();
     if (!list?.length) return nothing(tool === 'move' && this.held ? NOTES.full : NOTES[tool] ?? '');
-    const found = offer(plan, list, list.picked ?? 0);
+    const found = offer(this.plan, list, list.picked ?? 0);
     if (!found.options.length) return nothing(NOTES.full);
     // asked for, a slanted reading offers its own switches at once
     const { more } = found.options[found.picked];
     return this.diagonal && more ? more() : found;
   }
 
-  #with(apply) {
-    const t = copy(this.plan);
-    return apply(t) === false ? null : tidy(t);
+  /** What a tap means where it isn't read as a very short drag, else null. */
+  #tapFound() {
+    const { tool, plan, at } = this;
+    if (!this.tapped) return null;
+    if (tool === 'floor') return tapOptions(plan, at);
+    if (tool === 'wall') return tapOptions(plan, at) ?? nothing(NOTES.wall);
+    if (tool === 'move') return nothing(this.held ? '' : NOTES.move);
+    if (tool !== 'water') return null;
+    const i = waterAt(plan, at);
+    if (i >= 0) return offer(plan, this.#waterOptions(plan.water[i], i));
+    const filled = flood(plan, at);
+    return !filled.length ? nothing(NOTES.water)
+      : offer(plan, [{ name: 'Flood it to the walls', apply: (t) => { t.water.push(...filled); } }, { name: 'Leave it dry', apply: () => {} }]);
+  }
+
+  /** The plan `offer` would pick from a list, without making the others. */
+  #best(list) {
+    const picked = list[list.picked ?? 0];
+    for (const { apply } of [picked, ...list.filter((o) => o !== picked)]) {
+      const t = copy(this.plan);
+      if (apply(t) !== false) return tidy(t);
+    }
+    return null;
   }
 
   #list() {
@@ -775,19 +795,33 @@ export class Stroke {
       { name: 'With a door', apply: (t) => { build(t, list); t.walls.set(mid, door('door')); } }];
   }
 
-  // Water: a loop is a pool, a line a stream
+  // Water: a line is a stream and a loop a pool; dragged corner to corner it
+  // can be a lake that fills the box (with `diagonal`, that comes first)
   #water() {
-    const { trail } = this;
+    const { trail, plan } = this;
     let length = 0;
     for (let i = 1; i < trail.length; i += 1) length += dist(trail[i], trail[i - 1]);
     if (length < 0.7) return null;
+    const box = boxAround([trail[0], [0, 1].map((i) => Math.max(BOX[i], Math.min(BOX[i + 2], this.at[i])))]);
     const loop = trail.length > 3 && area(trail) > 0.6 && dist(trail[0], trail.at(-1)) < Math.max(0.9, length * 0.3);
     const list = this.#waterOptions({ what: loop ? 'pool' : 'stream', points: even(trail, loop), width: 1 });
+    // a lake's own choices end with what was drawn by hand
+    const drawn = { ...list[0], name: loop ? 'Pool' : 'Stream', more: () => offer(plan, list) };
+    const lakes = Math.min(box[2] - box[0], box[3] - box[1]) >= 1.2 ? this.#lakes(box, drawn) : null;
     if (trail.length > 3 && area(trail) > 0.6) {
       const other = loop ? { what: 'stream', points: even(trail, false), width: 1 } : { what: 'pool', points: even(trail), width: 1 };
       list.push({ name: loop ? 'Stream' : 'Pool', apply: (t) => { t.water.push(other); } });
     }
-    return list;
+    if (lakes && !loop) list.splice(1, 0, { ...lakes[0], more: () => offer(plan, lakes) });
+    return this.diagonal && lakes ? Object.assign(lakes, { lake: box }) : list;
+  }
+
+  /** The lakes that fill a box. `drawn` is offered after them each time. */
+  #lakes(box, drawn, seed = Math.round(this.from[0] * 7 + this.from[1] * 13)) {
+    const put = (name, water) => ({ name, apply: (t) => { t.water.push(water); } });
+    return [put('Lake', lakeIn(box, seed)),
+      { ...put('Another shore', lakeIn(box, seed + 1)), more: () => offer(this.plan, this.#lakes(box, drawn, seed + 1)) },
+      put('Round pool', roundIn(box)), put('Square pool', squareIn(box)), drawn];
   }
 
   #waterOptions(water, standing = -1) {
@@ -989,14 +1023,16 @@ export class Stroke {
     const [mx, my] = [this.at[0] - this.from[0], this.at[1] - this.from[1]];
     const [dx, dy] = [Math.round(mx), Math.round(my)];
     const moved = (apply) => [{ name: 'Moved', apply }];
+    // all of it, or only the part held: with `diagonal`, that comes first
+    const either = (all, part) => Object.assign([...moved(all), { name: 'Just this part', apply: part }], { picked: this.diagonal ? 1 : 0 });
     const carry = (points) => { for (const p of points) { p[0] += mx; p[1] += my; } };
     switch (held.what) {
       case 'label': return moved((t) => { t.labels[held.i].x += mx; t.labels[held.i].y += my; });
       case 'stamp': return moved((t) => { t.stamps[held.i].x += dx; t.stamps[held.i].y += dy; });
       case 'water': {
         const body = bodyOf(plan, held.i);
-        return [...moved((t) => { for (const i of body) carry(t.water[i].points); }),
-          ...(body.length > 1 ? [{ name: 'Just this part', apply: (t) => carry(t.water[held.i].points) }] : [])];
+        const part = (t) => carry(t.water[held.i].points);
+        return body.length > 1 ? either((t) => { for (const i of body) carry(t.water[i].points); }, part) : moved(part);
       }
       case 'cave': return moved((t) => {
         const c = t.caves[held.i];
@@ -1013,7 +1049,13 @@ export class Stroke {
         const level = held.edge[0] === 'h';
         const [along, across] = level ? [mx, my] : [my, mx];
         if (held.door && Math.abs(along) >= Math.abs(across)) return moved((t) => slideDoor(t, held.door, Math.round(along)));
-        return moved((t) => { if (Math.round(across)) pull(t, held.run, Math.round(across)); });
+        const by = Math.round(across);
+        const pulled = (run) => (t) => { if (by) pull(t, run, by); };
+        // the squares of wall held: one, or as many as its door spans
+        const spans = (held.door ? doorEdges(...held.door) : [held.edge]).map((e) => { const [, x, y] = parseEdge(e); const [, x0, y0] = parseEdge(held.edge); return level ? x - x0 : y - y0; });
+        const [lo, hi] = [Math.min(...spans), Math.max(...spans)];
+        if (lo <= held.run.lo && hi >= held.run.hi) return moved(pulled(held.run));
+        return either(pulled(held.run), pulled({ ...held.run, lo, hi }));
       }
       default: {
         if (!dx && !dy) return [{ name: 'Moved', apply: () => {} }];
@@ -1024,7 +1066,7 @@ export class Stroke {
         const list = [{ name: isRoom ? 'Just this room' : 'Just this passage', apply: alone },
           { name: 'Everything joined', apply: (t) => shift(t, held.cell, dx, dy) }];
         if (alone(copy(plan))) return list;
-        return shift(copy(plan), held.cell, dx, dy) ? [list[1]] : null;
+        return !this.diagonal && shift(copy(plan), held.cell, dx, dy) ? [list[1]] : null;
       }
     }
   }
