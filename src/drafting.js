@@ -575,6 +575,8 @@ const NOTES = {
   full: 'There’s no space for it there.',
 };
 
+const nothing = (note) => ({ options: [], picked: 0, note });
+
 export class Stroke {
   /** `tool`: floor, cave, wall, water, stamp, erase or move; `stamp`: the
    *  stamp chosen; `lean`: the way the pointer was going as it came down
@@ -605,55 +607,66 @@ export class Stroke {
   }
 
   /** What to draw while the pointer is down: {plan, box, red, area, path,
-   *  trail}: the plan as it would be, a box of squares to mark (in red when
-   *  it is being taken away), the box a lake fills ([x0, y0, x1, y1]), the corners a wall runs through, and the line drawn so far. */
+   *  trail}: the map as letting go now would leave it (null: nothing would
+   *  change), a box of squares to mark (in red when it is being taken away),
+   *  the box a lake fills ([x0, y0, x1, y1]), the corners a wall runs
+   *  through, and the line drawn so far. */
   shows() {
     const { tool } = this;
     if (tool === 'stamp') {
       const found = this.#stampFound(this.tapped);
       return found ? { plan: found.options[found.picked].plan, box: this.stampBox } : {};
     }
+    const tap = this.#tapFound();
+    if (tap) return { plan: tap.options[tap.picked]?.plan ?? null };
     const list = this.#list();
-    const apply = list?.[list.picked ?? 0]?.apply;
-    const plan = apply && !(this.tapped && (tool === 'wall' || tool === 'move')) ? this.#with(apply) : null;
+    const plan = list ? this.#best(list) : null;
     if (tool === 'floor') return { plan, box: this.box, size: true };
     if (tool === 'erase') return { plan, box: this.rubbed || this.lifted ? null : [cellAt(this.from), cellAt(this.at)], red: true };
     if (tool === 'wall') return { plan, path: list?.path ?? this.path };
     if (tool === 'water' && list?.lake) return { plan, area: list.lake, size: true };
-    if (tool === 'cave' || tool === 'water') return { plan: tool === 'water' ? plan : null, trail: this.trail };
+    if (tool === 'cave' || tool === 'water') return { plan, trail: this.trail };
     return { plan };
   }
 
   /** The stroke is done: {options, picked, note}. */
   finish() {
-    const { tool, plan } = this;
-    const nothing = (note) => ({ options: [], picked: 0, note });
+    const { tool } = this;
     if (tool === 'stamp') return this.#stampFound(this.tapped) ?? nothing(DOORS.has(this.stamp) ? NOTES.door : NOTES.floor);
-    if (this.tapped && (tool === 'floor' || tool === 'wall')) {
-      const found = tapOptions(plan, this.at);
-      if (found) return found;
-      if (tool === 'wall') return nothing(NOTES.wall);
-    }
-    if (tool === 'water' && this.tapped) {
-      const i = waterAt(plan, this.at);
-      if (i >= 0) return offer(plan, this.#waterOptions(plan.water[i], i));
-      const filled = flood(plan, this.at);
-      return !filled.length ? nothing(NOTES.water)
-        : offer(plan, [{ name: 'Flood it to the walls', apply: (t) => { t.water.push(...filled); } }, { name: 'Leave it dry', apply: () => {} }]);
-    }
-    if (tool === 'move' && this.tapped) return nothing(this.held ? '' : NOTES.move);
+    const tap = this.#tapFound();
+    if (tap) return tap;
     const list = this.#list();
     if (!list?.length) return nothing(tool === 'move' && this.held ? NOTES.full : NOTES[tool] ?? '');
-    const found = offer(plan, list, list.picked ?? 0);
+    const found = offer(this.plan, list, list.picked ?? 0);
     if (!found.options.length) return nothing(NOTES.full);
     // asked for, a slanted reading offers its own switches at once
     const { more } = found.options[found.picked];
     return this.diagonal && more ? more() : found;
   }
 
-  #with(apply) {
-    const t = copy(this.plan);
-    return apply(t) === false ? null : tidy(t);
+  /** What a tap means where it isn't read as a very short drag, else null. */
+  #tapFound() {
+    const { tool, plan, at } = this;
+    if (!this.tapped) return null;
+    if (tool === 'floor') return tapOptions(plan, at);
+    if (tool === 'wall') return tapOptions(plan, at) ?? nothing(NOTES.wall);
+    if (tool === 'move') return nothing(this.held ? '' : NOTES.move);
+    if (tool !== 'water') return null;
+    const i = waterAt(plan, at);
+    if (i >= 0) return offer(plan, this.#waterOptions(plan.water[i], i));
+    const filled = flood(plan, at);
+    return !filled.length ? nothing(NOTES.water)
+      : offer(plan, [{ name: 'Flood it to the walls', apply: (t) => { t.water.push(...filled); } }, { name: 'Leave it dry', apply: () => {} }]);
+  }
+
+  /** The plan `offer` would pick from a list, without making the others. */
+  #best(list) {
+    const picked = list[list.picked ?? 0];
+    for (const { apply } of [picked, ...list.filter((o) => o !== picked)]) {
+      const t = copy(this.plan);
+      if (apply(t) !== false) return tidy(t);
+    }
+    return null;
   }
 
   #list() {
