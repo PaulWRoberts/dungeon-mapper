@@ -234,3 +234,14 @@ test('a press on a wall shows the way out it would make, and on a dry room its f
   assert.ok(!new Stroke(room(), 'wall', [5.05, 3.5]).shows().plan.walls.has('v5,3'));
   assert.equal(new Stroke(room(), 'water', [3.5, 3.5]).shows().plan.water.length, 1);
 });
+
+test('the line shown is its own each time, so a page sees that it grew', () => {
+  for (const [tool, line] of [['cave', 'trail'], ['water', 'trail'], ['wall', 'path']]) {
+    const stroke = new Stroke(empty(), tool, [2, 2]);
+    stroke.move([5, 2]);
+    const before = stroke.shows()[line];
+    const long = before.length;
+    stroke.move([5, 6]);
+    assert.ok(stroke.shows()[line].length > long && before.length === long, tool);
+  }
+});

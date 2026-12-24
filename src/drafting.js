@@ -610,7 +610,8 @@ export class Stroke {
    *  trail}: the map as letting go now would leave it (null: nothing would
    *  change), a box of squares to mark (in red when it is being taken away),
    *  the box a lake fills ([x0, y0, x1, y1]), the corners a wall runs
-   *  through, and the line drawn so far. */
+   *  through, and the line drawn so far. What it answers is never changed
+   *  after, so a page can tell a longer line from the last one. */
   shows() {
     const { tool } = this;
     if (tool === 'stamp') {
@@ -623,9 +624,9 @@ export class Stroke {
     const plan = list ? this.#best(list) : null;
     if (tool === 'floor') return { plan, box: this.box, size: true };
     if (tool === 'erase') return { plan, box: this.rubbed || this.lifted ? null : [cellAt(this.from), cellAt(this.at)], red: true };
-    if (tool === 'wall') return { plan, path: list?.path ?? this.path };
+    if (tool === 'wall') return { plan, path: [...(list?.path ?? this.path)] };
     if (tool === 'water' && list?.lake) return { plan, area: list.lake, size: true };
-    if (tool === 'cave' || tool === 'water') return { plan, trail: this.trail };
+    if (tool === 'cave' || tool === 'water') return { plan, trail: [...this.trail] };
     return { plan };
   }
 

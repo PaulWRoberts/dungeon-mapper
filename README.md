@@ -221,7 +221,7 @@ as buttons, and picking one is only drawing its plan instead. Some options have
 | `floor` | drags out rooms and passages, slanted ones too; a tap on a wall offers doors and openings |
 | `cave` | a loop makes a cave, or a rock column inside a floor |
 | `wall` | follows the grid, or runs at any slant when dragged straight across it; it can cut a room's corner off |
-| `water` | a line is a stream, a loop a pool, and a box dragged corner to corner can be a lake; drawn over other water, it joins it. A tap floods a room or a cave to its walls |
+| `water` | a line is a stream (Carved Stone's currents bow the way you draw it), a loop a pool, and a box dragged corner to corner can be a lake; drawn over other water, it joins it. A tap floods a room or a cave to its walls |
 | `stamp` | places the `stamp` in its options: doors find a wall, stairs run the way they are dragged, and turn to fit a slanted passage |
 | `erase` | rubs out walls, doors and stamps, or takes a box of floor away |
 | `move` | drags a wall, a door, a stamp, a cave's edge, or a room, whose passages stretch to stay joined |

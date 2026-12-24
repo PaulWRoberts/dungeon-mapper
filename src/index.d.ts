@@ -41,7 +41,7 @@ export interface Style {
   rock?: string | null;
   rockWidth?: number;
   rockOpacity?: number;
-  /** A plain band, crosshatching, dots, a cut edge lit from the top left, or the whole page. */
+  /** A plain band, crosshatching, dots, a cut edge with a pale rim, or the whole page. */
   rockEdge?: 'round' | 'hatch' | 'stipple' | 'bevel' | 'solid';
   floor?: string | null;
   /** The grid all over the page, ruled on the floors by hand, or printed on the floors alone. */
@@ -152,7 +152,7 @@ export interface PlanArt {
   mouths: string;
   caves: { d: string; what: Cave['what']; gaps: { x: number; y: number; r: number }[] }[];
   rocks: { d: string }[];
-  /** A body each: waters that overlap are one `pool`, its islands loops of their own (fill it `evenodd`). */
+  /** A body each: waters that overlap are one `pool`, its islands loops of their own (fill it `evenodd`). With `carved` walls a stream alone is outlined as a `pool` too. */
   water: { d: string; what: 'pool' | 'stream'; width: number; inside: boolean; straight?: boolean; rim?: string }[];
   doors: (Door & { x: number; y: number; turn: number })[];
   stamps: Stamp[];
