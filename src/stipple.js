@@ -6,11 +6,12 @@
 // on the paper, so nothing already drawn moves as the map grows.
 
 import { UNIT } from './geometry.js';
-import { along, boxAround, dist, isDoor, doorEdges, key, onFloor, parseEdge, sides, waterAt, xy } from './plan.js';
+import { along, boxAround, dist, isDoor, doorEdges, inside, key, onFloor, parseEdge, sides, waterAt, xy } from './plan.js';
 import { floorBeside, onPiece, partEdges } from './slants.js';
 import { inOutline } from './boxes.js';
 import { recall } from './memory.js';
 import { loop, noise, scatter, shores, soften, wobble } from './planart.js';
+import { bodies, depthLines, shoreOf } from './water.js';
 
 const U = UNIT;
 const n1 = (v) => Math.round(v * 10) / 10;
@@ -218,22 +219,32 @@ const ringOf = (points) => {
   return [curve, turned];                        // times an offset, that is inwards
 };
 
-/** Water's lines, each water's own SVG path: along its banks, and sparser
+// squares from the shore that a lake's lines run at, close together by the
+// shore and then further apart; the middle of a big one is left calm
+const RIPPLES = [0.55, 0.95, 1.35, 1.75, 2.25, 2.9, 3.7, 4.7];
+const RINGS = [0.34, 0.74, 1.14, 1.6, 2.2, 3, 4];
+
+/** Water's lines, an SVG path for each body: along its banks, and sparser
  *  further out. */
 export function ripples(plan) {
-  return plan.water.map((w) => {
+  return bodies(plan).map(({ parts }) => {
+    const waters = parts.map((i) => plan.water[i]);
+    const [w] = waters;
     let d = '';
-    if (w.what === 'pool') {
-      const [curve, turned] = ringOf(w.points);
-      const wet = (p) => inOutline(p, w);
-      d += beside(curve, 0.12 * turned, 0.25, 20, wet, true) + beside(curve, 0.25 * turned, 0.8, 21, wet, true);
-      // then rings drawing in on its middle
-      const [mx, my] = [0, 1].map((i) => curve.reduce((sum, p) => sum + p[i], 0) / curve.length);
-      const out = curve.reduce((sum, p) => sum + dist(p, [mx, my]), 0) / curve.length;
-      for (let r = out - 0.55, i = 0; r > 0.25; r -= 0.4, i += 1) {
-        const smaller = along(curve.map(([x, y]) => [mx + ((x - mx) * r) / out, my + ((y - my) * r) / out]), 0.1, true);
-        if (smaller.length > 5) d += beside(smaller, 0, 1.7, 22 + i, wet, true);
+    if (waters.length > 1 || w.what === 'pool') {
+      const shores = shoreOf(waters);
+      const curves = shores.map((points) => along(soften(points, true), 0.1, true));
+      const wet = (p) => curves.reduce((on, points) => on !== inside(p, points), false);
+      for (const curve of curves) {
+        // to whichever side of it the water is
+        const [a, b] = [curve[0], curve[2]];
+        const l = dist(a, b) || 1;
+        const turned = wet([curve[1][0] - ((b[1] - a[1]) / l) * 0.06, curve[1][1] + ((b[0] - a[0]) / l) * 0.06]) ? 1 : -1;
+        d += beside(curve, 0.12 * turned, 0.25, 20, wet, true) + beside(curve, 0.25 * turned, 0.8, 21, wet, true);
       }
+      depthLines(shores, RIPPLES).forEach((lines, i) => {
+        for (const line of lines) { const curve = along(line, 0.1, true); if (curve.length > 5) d += beside(curve, 0, 1.7 + Math.max(0, i - 3) * 0.5, 22 + i, () => true, true); }
+      });
       return d;
     }
     const curve = along(soften(w.points), 0.1);
@@ -248,19 +259,14 @@ export function ripples(plan) {
   });
 }
 
-/** A pool as old maps print one: rings drawing in from its shore, an SVG
- *  path for each water (a stream has none). */
+/** Water as old maps print it: rings drawing in from its shore, an SVG
+ *  path for each body (a stream alone has none). */
 export function rings(plan) {
-  return plan.water.map((w) => {
-    if (w.what !== 'pool') return '';
-    const curve = along(soften(w.points, true), 0.25, true);
-    const [mx, my] = [0, 1].map((i) => curve.reduce((sum, p) => sum + p[i], 0) / curve.length);
-    const out = curve.reduce((sum, p) => sum + dist(p, [mx, my]), 0) / curve.length;
-    let d = '';
-    for (let r = out - 0.34, i = 0; r > 0.18; r -= 0.4, i += 1) {
-      d += loop(curve.map(([x, y]) => wobble([mx + ((x - mx) * r) / out, my + ((y - my) * r) / out], 0.07, 1.6 + i * 0.13)));
-    }
-    return d;
+  return bodies(plan).map(({ parts }) => {
+    const waters = parts.map((i) => plan.water[i]);
+    if (waters.length === 1 && waters[0].what !== 'pool') return '';
+    return depthLines(shoreOf(waters), RINGS).map((lines, i) => lines
+      .map((line) => loop(along(line, 0.25, true).map((p) => wobble(p, 0.07, 1.6 + i * 0.13)))).join('')).join('');
   });
 }
 

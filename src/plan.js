@@ -460,10 +460,18 @@ export function cut(cave, box) {
   return out;
 }
 
-/** Water with a box taken out of it. */
+/** Water with a box taken out of it. A box in the middle of a pool leaves an
+ *  island: the pool in two halves, that run together above and below it. */
 export function cutWater(water, box) {
-  if (water.what === 'pool') return cut({ ...water, gaps: [], doors: [], what: 'cave' }, box)
-    .filter((c) => c.what !== 'rock').map((c) => ({ what: 'pool', points: c.points, width: 1 }));
+  if (water.what === 'pool') {
+    const pool = (c) => ({ what: 'pool', points: c.points, width: 1 });
+    const left = cut({ ...water, gaps: [], doors: [], what: 'cave' }, box);
+    if (!left.some((c) => c.what === 'rock')) return left.map(pool);
+    const mid = (box[0] + box[2]) / 2;
+    const FAR = 1e6;
+    return [[mid + 0.5, -FAR, FAR, FAR], [-FAR, -FAR, mid - 0.5, FAR]]
+      .flatMap((side) => cut(left[0], side)).flatMap((c) => cut(c, box)).filter((c) => c.what !== 'rock').map(pool);
+  }
   const runs = [[]];
   for (const p of along(water.points, 0.25, false)) {
     if (inBox(p, box)) runs.push([]); else runs.at(-1).push(p);

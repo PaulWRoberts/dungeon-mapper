@@ -152,6 +152,7 @@ export interface PlanArt {
   mouths: string;
   caves: { d: string; what: Cave['what']; gaps: { x: number; y: number; r: number }[] }[];
   rocks: { d: string }[];
+  /** A body each: waters that overlap are one `pool`, its islands loops of their own (fill it `evenodd`). */
   water: { d: string; what: 'pool' | 'stream'; width: number; inside: boolean; straight?: boolean; rim?: string }[];
   doors: (Door & { x: number; y: number; turn: number })[];
   stamps: Stamp[];
