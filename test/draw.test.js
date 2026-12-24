@@ -29,7 +29,7 @@ test('every style draws the whole example, with and without its textures', () =>
     }
   }
   assert.match(drawDungeonMap(cellars, { style: 'carved-stone', textures: '/t' }).svg, /href="\/t\/stone-rock\.webp"/);
-  // Crosshatch is one sheet of old paper: its floors lie on the same tile as its page
+  // Ink and Parchment is one sheet of old paper: its floors lie on the same tile as its page
   const { paper, floor } = STYLES.crosshatch.textures;
   assert.deepEqual([floor.file, floor.size], [paper.file, paper.size]);
   // and its darkened edges are stretched over the whole page, title and all, not tiled

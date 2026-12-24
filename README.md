@@ -4,7 +4,7 @@ Draws old-school dungeon maps as SVG, and turns the strokes of a pointer into
 rooms, passages, doors and caves. It has five styles and no dependencies, needs
 no framework, and runs in the browser and in Node 18 or later.
 
-![The same cellars drawn in Classic, Crosshatch, Stipple and Carved Stone](examples/cellars.png)
+![The same cellars drawn in Classic Module, Ink and Parchment, Stippled Ink and Modern Module](examples/cellars.png)
 
 There are two halves, and you can use either alone:
 
@@ -71,7 +71,9 @@ on the map, in squares, and `toPixels` turns it back.
 
 ### Styles
 
-**Styles:** `ink`, `classic`, `crosshatch`, `stipple`, `carved-stone`.
+**Styles:** `ink` (Pen and Paper), `classic` (Classic Module), `crosshatch`
+(Ink and Parchment), `stipple` (Stippled Ink), `carved-stone` (Modern Module).
+Pass the id; `STYLES[id].name` is the name for a menu.
 
 A style is plain data, so you can change one or write your own. Anything you
 leave out is as in `ink`. `Style` in [`src/index.d.ts`](src/index.d.ts) lists
@@ -85,7 +87,7 @@ drawDungeonMap(plan, { style: { ...STYLES.stipple, ink: '#4a2c17', rock: '#4a2c1
 
 ### Textures
 
-Carved Stone, Classic and Crosshatch can use the small pictures in `textures/`;
+Modern Module, Classic Module and Ink and Parchment can use the small pictures in `textures/`;
 without them they draw in flat colours. Serve that folder from your site and say where:
 
 ```js
@@ -96,7 +98,7 @@ drawDungeonMap(plan, { style: 'carved-stone', textures: '/textures' });
 that is shown through `<img>` or saved as a file, give `data:` URLs, as
 [`examples/draw.mjs`](examples/draw.mjs) does.
 
-Crosshatch's darkened edges are one picture stretched over the whole page.
+Ink and Parchment's darkened edges are one picture stretched over the whole page.
 `drawDungeonMap` lays it; with `drawLayers`, lay it on your page yourself.
 
 The folder also has pictures no style uses by itself:
@@ -109,7 +111,7 @@ The folder also has pictures no style uses by itself:
 | `detail-paper-fold.webp` | a faint crease, on a clear ground |
 | `detail-marker-ghost.webp` | a map badly wiped off a mat, on a clear ground |
 
-The mat goes in a style of your own. Classic prints the whole page as rock, so
+The mat goes in a style of your own. Classic Module prints the whole page as rock, so
 ask for a band of it instead, or the mat is covered:
 
 ```js
@@ -129,8 +131,8 @@ Google Fonts under the SIL Open Font License. Without them, the lettering falls
 back to a system font.
 
 - **Ink:** IM Fell English
-- **Classic, Crosshatch, Stipple:** Alegreya Sans SC
-- **Carved Stone:** IM Fell English SC, and Alegreya Sans SC for labels
+- **Classic Module, Ink and Parchment, Stippled Ink:** Alegreya Sans SC
+- **Modern Module:** IM Fell English SC, and Alegreya Sans SC for labels
 - **Every style:** IM Fell English, for the letters on stamps
 
 ```html
