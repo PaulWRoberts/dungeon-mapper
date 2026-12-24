@@ -6,9 +6,9 @@ const SANS = "'Alegreya Sans SC', 'Gill Sans', sans-serif";
 const SERIF = "'IM Fell English', Georgia, serif";
 const CAPS = "'IM Fell English SC', Georgia, serif";
 
-/** What a style leaves out: the plain ink look, and no rock. */
+/** What a style leaves out: Pen and Paper, and no rock. */
 const PLAIN = {
-  name: 'Ink',
+  name: 'Pen and Paper',
   paper: '#fbfcfd', grid: '#b9d3ee', gridMajor: '#86acd8', ink: '#45484d', inkWidth: 1.8,
   rock: null, rockWidth: 0, rockOpacity: 1, rockEdge: 'round',
   floor: null, floorGrid: 'printed', walls: 'ruled', shade: null, debris: false,
@@ -22,7 +22,7 @@ const PLAIN = {
 export const STYLES = {
   ink: { ...PLAIN },
   classic: {
-    ...PLAIN, name: 'Classic',
+    ...PLAIN, name: 'Classic Module',
     paper: '#fbfaf3', grid: '#7fb2dc', gridMajor: '#7fb2dc', ink: '#2b7bbd',
     rock: '#2b7bbd', rockWidth: 19, rockEdge: 'solid', floor: '#ffffff', floorGrid: 'floors', walls: 'printed',
     water: '#ffffff', label: '#2b7bbd', labelHalo: '#ffffff',
@@ -34,7 +34,7 @@ export const STYLES = {
     },
   },
   crosshatch: {
-    ...PLAIN, name: 'Crosshatch',
+    ...PLAIN, name: 'Ink and Parchment',
     paper: '#d9d0c0', grid: '#b3a790', gridMajor: '#7d725f', ink: '#17150f', inkWidth: 2.6,
     rock: '#a89d8a', rockWidth: 27, rockOpacity: 0.85, rockEdge: 'hatch', floor: '#e6dfd1', floorGrid: 'hand', debris: true,
     water: '#c3c9c4', label: '#17150f', labelHalo: '#e6dfd1',
@@ -48,7 +48,7 @@ export const STYLES = {
     },
   },
   stipple: {
-    ...PLAIN, name: 'Stipple',
+    ...PLAIN, name: 'Stippled Ink',
     paper: '#ffffff', grid: '#dedede', gridMajor: '#d2d2d2', ink: '#0c0c0c', inkWidth: 2.3,
     rock: '#0c0c0c', rockWidth: 27, rockEdge: 'stipple', floor: '#ffffff', walls: 'hand', shade: '#cfcfcf', debris: true,
     water: '#dcdcdc', label: '#0c0c0c', labelHalo: '#ffffff',
@@ -56,7 +56,7 @@ export const STYLES = {
     titleFont: { family: SANS, weight: 800, caps: true, spacing: 0.12, size: 14 },
   },
   'carved-stone': {
-    ...PLAIN, name: 'Carved Stone',
+    ...PLAIN, name: 'Modern Module',
     paper: '#948a7b', grid: '#6f675d', gridMajor: '#6f675d', ink: '#17130f', inkWidth: 2.2,
     rock: '#ded2ba', rockWidth: 4, rockOpacity: 0.75, rockEdge: 'bevel', floor: '#e3dcd1', floorGrid: 'floors',
     walls: 'carved', shade: '#1d1712', debris: true,
@@ -71,7 +71,7 @@ export const STYLES = {
   },
 };
 
-/** A style in full, from its id or an object; an id it doesn't know is Ink. */
+/** A style in full, from its id or an object; an id it doesn't know is Pen and Paper. */
 export function styleOf(style = 'ink') {
   if (typeof style === 'string') return Object.hasOwn(STYLES, style) ? STYLES[style] : STYLES.ink;
   return { ...PLAIN, ...style };
