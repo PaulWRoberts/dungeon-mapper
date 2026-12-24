@@ -762,6 +762,15 @@ export function pull(plan, run, by) {
   if (inner) {
     for (let i = lo; i <= hi; i += 1) plan.walls.delete(at(i));
     was.forEach((wall, i) => { if (wall) plan.walls.set(at(lo + i, reach), wall); });
+    // part of a longer wall: a side at each end joins it to the rest
+    for (const [i, end] of [[lo - 1, lo], [hi + 1, hi + 1]]) {
+      if (!plan.walls.has(at(i)) || !sides(at(i)).every((c) => plan.floor.has(c))) continue;
+      const [, x, y] = parseEdge(at(end));
+      for (let r = Math.min(0, reach); r < Math.max(0, reach); r += 1) {
+        const edge = run.way === 'h' ? `v${key(x, y + r)}` : `h${key(x + r, y)}`;
+        if (!plan.walls.has(edge)) plan.walls.set(edge, 1);
+      }
+    }
     return true;
   }
   if (growing) {

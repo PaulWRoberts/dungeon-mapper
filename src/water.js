@@ -180,6 +180,12 @@ function settle(loop) {
   });
 }
 
+/** Whether an outline runs all along the grid, as a built pool's or a flooded
+ *  room's does: it is drawn true, never by hand. */
+export function isSquare(points) {
+  return points.length > 3 && points.every(([x, y], i) => { const [a, b] = points[(i + 1) % points.length]; return (Math.abs(x - a) < 1e-6) !== (Math.abs(y - b) < 1e-6); });
+}
+
 const boxOf = (list) => list.reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
 
 const joinedShore = remembered((waters) => {

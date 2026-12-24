@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { drawDungeonMap, planArt, STYLES } from '../src/index.js';
 import { Stroke } from '../src/drafting.js';
-import { area, cellsIn, dig, empty, even, fromShapes, inside, toShapes, waterAt } from '../src/plan.js';
+import { area, boxAround, build, cellsIn, changes, dig, empty, even, fromShapes, inside, onFloor, toShapes, waterAt } from '../src/plan.js';
 import { bodies, depthLines, shoreOf } from '../src/water.js';
 
 const circle = (x, y, r) => Array.from({ length: 41 }, (_, i) => [x + r * Math.cos((i * Math.PI) / 20), y + r * Math.sin((i * Math.PI) / 20)]);
@@ -10,8 +10,8 @@ const pool = (x, y, r) => ({ what: 'pool', points: even(circle(x, y, r).slice(1)
 const stream = (width, ...points) => ({ what: 'stream', points: even(points, false), width });
 const map = (...water) => ({ ...empty(), water });
 const room = (...water) => { const plan = map(...water); dig(plan, cellsIn([[0, 0], [29, 19]])); return plan; };
-function draw(plan, tool, points) {
-  const stroke = new Stroke(plan, tool, points[0]);
+function draw(plan, tool, points, more) {
+  const stroke = new Stroke(plan, tool, points[0], more);
   for (const p of points.slice(1)) stroke.move(p);
   return stroke.finish();
 }
@@ -89,4 +89,88 @@ test('a pinhole between waters is not an island', () => {
   const ringOf = (r) => [0, 1, 2, 3].map((i) => pool(10 + r * Math.cos((i * Math.PI) / 2), 10 + r * Math.sin((i * Math.PI) / 2), 3));
   assert.equal(shoreOf(ringOf(3.1)).length, 1);
   assert.equal(shoreOf(ringOf(4)).length, 2);
+});
+
+const shortcut = { diagonal: true };
+const best = (found) => found.options[found.picked].plan;
+
+test('water dragged corner to corner can be a lake that fills the box', () => {
+  const drag = [[3, 3], [10, 8], [20.5, 14.2]];
+  const plain = draw(room(), 'water', drag);
+  assert.deepEqual([plain.options[plain.picked].name, names(plain)[1]], ['Stream 10′ wide', 'Lake']);
+  const asked = draw(room(), 'water', drag, shortcut);
+  assert.deepEqual(names(asked), ['Lake', 'Another shore', 'Round pool', 'Square pool', 'Stream']);
+  const more = plain.options[1].more();
+  assert.deepEqual([names(more), more.picked], [names(asked), 0]);
+  for (const name of ['Lake', 'Another shore', 'Round pool']) {
+    const [lake] = pick(asked, name).water;
+    boxAround(lake.points).forEach((v, i) => near(v, [3, 3, 20.5, 14.2][i], 0.05));
+    assert.ok(area(lake.points) > 0.6 * 17.5 * 11.2, name);
+  }
+  assert.deepEqual(boxAround(pick(asked, 'Square pool').water[0].points), [3, 3, 21, 15]);
+  // each other shore is a new one, and a stream has its widths again
+  const other = asked.options[1].more();
+  assert.notDeepEqual(pick(other, 'Another shore').water, pick(asked, 'Another shore').water);
+  assert.ok(names(asked.options[4].more()).includes('Stream 20′ wide'));
+  // a thin box is only a stream
+  assert.ok(!names(draw(room(), 'water', [[3, 3], [12, 3.6]], shortcut)).includes('Lake'));
+});
+
+test('a tap floods a room or a cave to its walls', () => {
+  const plan = empty();
+  dig(plan, cellsIn([[2, 2], [6, 5]]));
+  plan.caves.push({ what: 'cave', points: even(circle(15, 6, 3).slice(1)), gaps: [], doors: [] });
+  const wet = best(draw(plan, 'water', [[3.5, 3.5]]));
+  assert.deepEqual([wet.water.length, area(wet.water[0].points)], [1, 20]);
+  assert.match(planArt(wet, 'hand').water[0].d, /^M[^Q]*Z$/);        // straight, along the walls
+  const both = fromShapes(toShapes(best(draw(wet, 'water', [[15, 6]]))));
+  assert.ok(both.water.length === 2 && waterAt(both, [17.5, 6]) === 1);
+  assert.equal(draw(plan, 'water', [[25, 25]]).options.length, 0);
+});
+
+test('a room round another room floods without it', () => {
+  const plan = empty();
+  dig(plan, cellsIn([[0, 0], [8, 8]]));
+  build(plan, ['h3,3', 'h4,3', 'h5,3', 'h3,6', 'h4,6', 'h5,6', 'v3,3', 'v3,4', 'v3,5', 'v6,3', 'v6,4', 'v6,5']);
+  const wet = best(draw(plan, 'water', [[1.5, 1.5]]));
+  assert.ok(waterAt(wet, [4.5, 4.5]) < 0 && [[0.5, 4.5], [8.5, 4.5], [4.5, 0.5], [4.5, 8.5]].every((p) => waterAt(wet, p) >= 0));
+  assert.equal(bodies(wet).length, 1);
+});
+
+test('with the shortcut, Move takes just the part held', () => {
+  const lakes = room(pool(5, 5, 3), pool(9, 5, 3));
+  const moved = draw(lakes, 'move', [[4, 5], [4, 9]], shortcut);
+  assert.equal(moved.options[moved.picked].name, 'Just this part');
+  assert.equal(best(moved).water[1].points[0][1], lakes.water[1].points[0][1]);
+  // one square of a room's wall makes an alcove, or a pier of rock
+  const plan = empty();
+  dig(plan, cellsIn([[2, 2], [6, 5]]));
+  const pullOut = draw(plan, 'move', [[4.5, 2], [4.5, 0]]);
+  assert.deepEqual([names(pullOut), pullOut.picked, best(pullOut).floor.size], [['Moved', 'Just this part'], 0, 30]);
+  const alcove = best(draw(plan, 'move', [[4.5, 2], [4.5, 0]], shortcut));
+  assert.ok(alcove.floor.size === 22 && onFloor(alcove, [4.5, 0.5]) && !alcove.walls.has('h4,2') && alcove.walls.has('v4,1') && alcove.walls.has('h4,0'));
+  assert.equal(best(draw(plan, 'move', [[4.5, 2], [4.5, 3]], shortcut)).floor.size, 19);
+  // a wall between two floors steps round it, and stays whole
+  build(plan, ['v4,2', 'v4,3', 'v4,4', 'v4,5']);
+  const step = best(draw(plan, 'move', [[4, 3.5], [5, 3.5]], shortcut));
+  assert.ok(!step.walls.has('v4,3') && ['v5,3', 'h4,3', 'h4,4', 'v4,2', 'v4,4'].every((e) => step.walls.has(e)));
+  assert.equal(step.floor.size, 20);
+});
+
+test('water, walls and moves with the shortcut leave a map that keeps', () => {
+  let n = 4242;
+  const next = () => { n = (n * 16807) % 2147483647; return n / 2147483647; };
+  let plan = empty();
+  for (let i = 0; i < 250; i += 1) {
+    if (i % 25 === 0) { plan = empty(); dig(plan, cellsIn([[1, 1], [9, 7]])); dig(plan, cellsIn([[13, 9], [20, 15]])); }
+    const tool = ['water', 'water', 'wall', 'cave', 'move', 'move', 'erase'][Math.floor(next() * 7)];
+    const points = Array.from({ length: 1 + Math.floor(next() * 5) }, () => [next() * 24, next() * 18]);
+    const found = draw(plan, tool, points, { diagonal: next() > 0.4 });
+    for (const o of found.options) {
+      const shapes = toShapes(o.plan).map((s, k) => ({ id: `s${k}`, ...s }));
+      assert.deepEqual(changes(shapes, o.plan), { add: [], remove: [] }, `stroke ${i}, ${tool}: ${o.name}`);
+      assert.ok(shapes.every((s) => s.kind !== 'water' || s.points.length <= 800));
+    }
+    if (found.options.length) plan = found.options[Math.floor(next() * found.options.length)].plan;
+  }
 });

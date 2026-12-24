@@ -29,7 +29,7 @@ export interface StrokeOptions {
   stamp?: StampName;
   /** The way the pointer was going as it came down, in squares. */
   lean?: Point | null;
-  /** Read the stroke at a slant first: a slanted passage, stairs or bridge, a cut corner. For a shortcut key. */
+  /** Read the stroke at a slant first: a slanted passage, stairs or bridge, a cut corner. With Water, a lake that fills the box; with Move, just the part held. For a shortcut key. */
   diagonal?: boolean;
   /** A square's side in feet. Default 10. */
   feet?: number;
@@ -45,6 +45,8 @@ export interface Showing {
   box?: [Point, Point] | null;
   /** The box is being taken away. */
   red?: boolean;
+  /** The box a lake fills: [x0, y0, x1, y1], anywhere between the grid's lines. */
+  area?: Box;
   /** The box's size is worth showing. */
   size?: boolean;
   /** The corners a wall would run through. */
