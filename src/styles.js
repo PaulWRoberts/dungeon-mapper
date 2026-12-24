@@ -35,15 +35,15 @@ export const STYLES = {
   },
   crosshatch: {
     ...PLAIN, name: 'Ink and Parchment',
-    paper: '#d9d0c0', grid: '#b3a790', gridMajor: '#7d725f', ink: '#17150f', inkWidth: 2.6,
-    rock: '#a89d8a', rockWidth: 27, rockOpacity: 0.85, rockEdge: 'hatch', floor: '#e6dfd1', floorGrid: 'hand', debris: true,
-    water: '#c3c9c4', label: '#17150f', labelHalo: '#e6dfd1',
+    paper: '#d4b688', grid: '#bd9c6c', gridMajor: '#76603f', ink: '#120e0a', inkWidth: 2.6,
+    rock: '#a8834f', rockWidth: 27, rockOpacity: 0.42, rockEdge: 'hatch', floor: '#f3e6cb', floorGrid: 'hand', shade: '#a98f69', debris: true,
+    water: '#e2cca4', label: '#120e0a', labelHalo: '#f3e6cb',
     labelFont: { family: SANS, weight: 700, spacing: 0.04, size: 12.6 },
     titleFont: { family: SANS, weight: 800, caps: true, spacing: 0.14, size: 14 },
     // one sheet of old paper: the floors lie on the same tile, let through a little lighter
     textures: {
       paper: { file: 'aged-paper.webp', size: 24 },
-      floor: { file: 'aged-paper.webp', size: 24, opacity: 0.6 },
+      floor: { file: 'aged-paper.webp', size: 24, opacity: 0.18 },
       edges: { file: 'aged-edges.webp' },
     },
   },
