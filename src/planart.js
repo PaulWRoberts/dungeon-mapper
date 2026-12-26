@@ -382,32 +382,34 @@ function pebble([x, y], r, next) {
 
 /** Pebbles and grit on the floor of natural caves, thickest by the walls:
  *  {stones, grit, specks}, each an SVG path. `inked` is for printed maps'
- *  floors: flecks of ink of every size, in clusters, and few whole pebbles. */
-export function debris(plan, { keep } = recall(null, plan), inked = false) {
+ *  floors: flecks of ink of every size, in clusters, and few whole pebbles.
+ *  `sparse` keeps the pebbles few, for a floor whose dashed grid they would hide. */
+export function debris(plan, { keep } = recall(null, plan), inked = false, sparse = false) {
   const all = ['', '', ''];
   for (const [n, c] of plan.caves.entries()) {
     if (c.what !== 'cave' || area(c.points) < 1) continue;
     const box = boxAround(c.points);
-    keep(inked ? 'specks' : 'debris', `${n} ${c.points}`, box, () => strewn(plan, c, n, box, inked)).forEach((d, i) => { all[i] += d; });
+    keep(inked ? 'specks' : sparse ? 'few' : 'debris', `${n} ${c.points}`, box, () => strewn(plan, c, n, box, inked, sparse)).forEach((d, i) => { all[i] += d; });
   }
   return { stones: all[0], grit: all[1], specks: all[2] };
 }
 
 /** One cave's: [stones, grit, specks]. Where caves overlap, the first has the floor. */
-function strewn(plan, c, n, [x0, y0, x1, y1], inked) {
+function strewn(plan, c, n, [x0, y0, x1, y1], inked, sparse) {
   let [stones, grit, specks] = ['', '', ''];
   const dry = (p) => !plan.stamps.some((s) => dist(p, [s.x, s.y]) < 0.55 * Math.max(s.width, s.length));
   const edge = along(c.points, 0.3, true);
   const step = 0.4;
+  const most = sparse ? 0.2 : 0.42;
   for (let i = Math.floor(x0 / step); i <= x1 / step; i += 1) {
     for (let j = Math.floor(y0 / step); j <= y1 / step; j += 1) {
       const next = scatter(i, j, 2);
       const [ax, ay, luck, size] = [next(), next(), next(), next()];
-      if (luck > 0.42) continue;
+      if (luck > most) continue;
       const p = [(i + ax) * step, (j + ay) * step];
       if (!inOutline(p, c) || plan.caves.some((o, k) => k < n && o.what === 'cave' && inOutline(p, o)) || !onFloor(plan, p) || waterAt(plan, p) >= 0 || !dry(p)) continue;
       const d = edge.reduce((least, q) => Math.min(least, dist(p, q)), Infinity);
-      if (d < 0.12 || luck > 0.42 * Math.exp(-(d - 0.12) * 0.9) + 0.05) continue;
+      if (d < 0.12 || luck > most * Math.exp(-(d - 0.12) * 0.9) + 0.05) continue;
       if (inked) {
         if (size > 0.9) { stones += pebble(p, 0.05 + (size - 0.9) * 0.4, next); continue; }
         specks += pebble(p, 0.022 + size * 0.03, next);

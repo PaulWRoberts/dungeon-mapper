@@ -104,7 +104,8 @@ that is shown through `<img>` or saved as a file, give `data:` URLs, as
 [`examples/draw.mjs`](examples/draw.mjs) does.
 
 Ink and Parchment lays pale floors on tan paper, and inks water with a heavy
-shore and a line or two trailing it. Its darkened edges are one picture stretched over the whole page.
+shore and a line or two trailing it. A cave's squares are dashed, and run on
+faintly over its water. Its darkened edges are one picture stretched over the whole page.
 `drawDungeonMap` lays it; with `drawLayers`, lay it on your page yourself.
 
 The folder also has pictures no style uses by itself:

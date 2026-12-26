@@ -2,6 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { drawDungeonMap } from 'dungeon-mapper';
 import { cellsIn, dig, empty, inside } from 'dungeon-mapper/plan';
+import { debris } from '../src/planart.js';
 import { shallows } from '../src/shallows.js';
 
 const starts = (d) => [...d.matchAll(/M([-\d.]+) ([-\d.]+)/g)].map((m) => [m[1] / 20, m[2] / 20]);
@@ -36,4 +37,14 @@ test('only Ink and Parchment inks its water so', () => {
   for (const style of ['ink', 'classic', 'crosshatch', 'stipple', 'carved-stone']) {
     assert.equal(drawDungeonMap(plan, { style }).svg.includes('data-part="shallows"'), style === 'crosshatch', style);
   }
+});
+
+test("a cave's squares run on over its water, and its pebbles are few beside them", () => {
+  const cave = { what: 'cave', points: [[0, 0], [16, 0], [16, 16], [0, 16]], gaps: [], doors: [] };
+  const wet = drawDungeonMap({ ...empty(), caves: [cave], water: [pool(4, 4, 12, 12)] }, { style: 'crosshatch' }).svg;
+  assert.equal(wet.split('data-part="wet-grid"').length, 2);
+  const dry = { ...empty(), caves: [cave] };
+  assert.ok(!drawDungeonMap(dry, { style: 'crosshatch' }).svg.includes('wet-grid'));
+  const strewn = (sparse) => { const { stones, grit } = debris(dry, undefined, false, sparse); return starts(stones + grit).length; };
+  assert.ok(strewn(true) > 10 && strewn(true) < strewn(false) * 0.75, `${strewn(true)} of ${strewn(false)}`);
 });
