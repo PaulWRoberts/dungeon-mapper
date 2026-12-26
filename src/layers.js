@@ -124,6 +124,12 @@ export function drawLayers(given, { style: wanted, id: name = 'map', paper = PAG
   if (laid) {
     defs.push(mask('open', el('path', { d: art.mouths, fill: '#000' }),
       caves.flatMap((c) => c.gaps).map((g) => el('circle', { cx: g.x, cy: g.y, r: g.r * 1.35, fill: '#000' }))));
+    if (floorGrid === 'hand' && waters.some((w) => w.what === 'pool')) {
+      // set half a square off, so the dashes meet in a cross at every corner
+      const half = UNIT / 2;
+      defs.push(el('pattern', { id: id('wet-grid'), width: UNIT, height: UNIT, x: -half, y: -half, patternUnits: 'userSpaceOnUse' },
+        el('path', { d: `M${half} -1.25V${UNIT}M-1.25 ${half}H${UNIT}`, fill: 'none', stroke: style.gridMajor, 'stroke-width': 1, 'stroke-dasharray': '2.5 2.5' })));
+    }
     if (rocks.length) defs.push(mask('rocks', rockShapes({ fill: '#000' })));
     if (shade || floorGrid === 'floors') defs.push(el('clipPath', { id: id('shaded') }, el('path', { d: art.floor }), caveShapes()));
     if (shade && carved) {
@@ -196,8 +202,8 @@ export function drawLayers(given, { style: wanted, id: name = 'map', paper = PAG
     }
     if (floorGrid === 'hand') {
       const { ruled, dotted } = handGrid(plan);
-      out.push(el('path', { d: ruled, stroke: style.gridMajor, 'stroke-width': 0.8, 'stroke-linecap': 'round', fill: 'none', 'data-part': 'hand-grid' }),
-        el('path', { d: dotted, stroke: style.gridMajor, 'stroke-width': 0.9, 'stroke-linecap': 'round', 'stroke-dasharray': '0.6 3.1', fill: 'none' }));
+      out.push(el('path', { d: ruled, stroke: style.gridMajor, 'stroke-width': 1, 'stroke-linecap': 'round', fill: 'none', 'data-part': 'hand-grid' }),
+        el('path', { d: dotted, stroke: style.gridMajor, 'stroke-width': 1, 'stroke-dasharray': '2.5 2.5', fill: 'none' }));
     }
     return out;
   };
@@ -243,6 +249,8 @@ export function drawLayers(given, { style: wanted, id: name = 'map', paper = PAG
     } else if (inked) {
       if (w.what === 'pool') parts.push(path({ fill: water, stroke: ink, 'stroke-width': inkWidth * 0.75 }));
       else parts.push(path({ d: w.rim ?? d, stroke: ink, 'stroke-width': w.width + inkWidth * 0.75, 'stroke-linecap': cap }), path({ stroke: water, 'stroke-width': w.width - inkWidth * 0.75, 'stroke-linecap': cap }));
+      // its squares are counted like the cave's, so the same dashes run on over it
+      if (w.what === 'pool' && floorGrid === 'hand') parts.push(el('rect', { ...ALL, fill: url('wet-grid'), opacity: 0.6, 'clip-path': url(`pool-${i}`), 'data-part': 'wet-grid' }));
       parts.push(el('path', { d: inked[i].lines, stroke: waterInk, 'stroke-width': 1, 'stroke-linecap': 'round', 'data-part': 'shallows' }));
     } else if (ringed && w.what === 'pool') {
       parts.push(path({ fill: water, ...shore }), el('path', { d: ringed[i], stroke: ink, 'stroke-width': 1 }));
@@ -265,7 +273,7 @@ export function drawLayers(given, { style: wanted, id: name = 'map', paper = PAG
   }
   if (hand && !carved) over.push(el('path', { d: contours(plan, kept), stroke: ink, 'stroke-width': 0.7, ...ROUND, fill: 'none' }));
   if (laid && style.debris) {
-    const { grit, stones, specks } = debris(plan, kept, carved);
+    const { grit, stones, specks } = debris(plan, kept, carved, floorGrid === 'hand');
     over.push(el('path', { d: grit, stroke: ink, 'stroke-width': 1.1, 'stroke-linecap': 'round', fill: 'none' }),
       specks && el('path', { d: specks, fill: ink, 'data-part': 'specks' }),
       el('path', { d: stones, stroke: ink, 'stroke-width': 0.8, fill: style.floor, 'data-part': 'debris' }));
