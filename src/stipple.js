@@ -11,7 +11,8 @@ import { floorBeside, onPiece, partEdges } from './slants.js';
 import { inOutline } from './boxes.js';
 import { recall } from './memory.js';
 import { loop, noise, scatter, shores, soften, wobble } from './planart.js';
-import { bodies, depthLines, isSquare, shoreOf } from './water.js';
+import { parted, runsBeside } from './rivers.js';
+import { bodies, depthLines, isSquare, lakeShore, remembered, textOf } from './water.js';
 
 const U = UNIT;
 const n1 = (v) => Math.round(v * 10) / 10;
@@ -229,44 +230,65 @@ const RINGS = [0.34, 0.74, 1.14, 1.6, 2.2, 3, 4];
 export function ripples(plan) {
   return bodies(plan).map(({ parts }) => {
     const waters = parts.map((i) => plan.water[i]);
-    const [w] = waters;
+    const { streams } = parted(waters);
+    const shores = lakeShore(waters);
     let d = '';
-    if (waters.length > 1 || w.what === 'pool') {
-      const shores = shoreOf(waters);
+    if (shores.length) {
       const curves = shores.map((points) => along(isSquare(points) ? points : soften(points, true), 0.1, true));
       const wet = (p) => curves.reduce((on, points) => on !== inside(p, points), false);
+      // no bank where a stream runs in
+      const banked = (p) => wet(p) && !streams.some(({ w, line }) => line.some((q) => dist(p, q) < (w.width ?? 1) / 2));
       for (const curve of curves) {
         // to whichever side of it the water is
         const [a, b] = [curve[0], curve[2]];
         const l = dist(a, b) || 1;
         const turned = wet([curve[1][0] - ((b[1] - a[1]) / l) * 0.06, curve[1][1] + ((b[0] - a[0]) / l) * 0.06]) ? 1 : -1;
-        d += beside(curve, 0.12 * turned, 0.25, 20, wet, true) + beside(curve, 0.25 * turned, 0.8, 21, wet, true);
+        d += beside(curve, 0.12 * turned, 0.25, 20, banked, true) + beside(curve, 0.25 * turned, 0.8, 21, banked, true);
       }
       depthLines(shores, RIPPLES).forEach((lines, i) => {
         for (const line of lines) { const curve = along(line, 0.1, true); if (curve.length > 5) d += beside(curve, 0, 1.7 + Math.max(0, i - 3) * 0.5, 22 + i, () => true, true); }
       });
-      return d;
     }
-    const curve = along(soften(w.points), 0.1);
-    const half = (w.width ?? 1) / 2;
-    const lanes = Math.max(1, Math.round((half * 2 - 0.2) / 0.17));
-    for (let i = 0; i <= lanes; i += 1) {
-      const off = -half + 0.1 + ((half * 2 - 0.2) * i) / lanes;
-      const bank = half - Math.abs(off);
-      d += beside(curve, off, bank < 0.14 ? 0.3 : bank < 0.3 ? 0.9 : 1.7, 30 + i, () => true, false);
+    for (const { w, line, own } of streams) {
+      const half = (w.width ?? 1) / 2;
+      const lanes = Math.max(1, Math.round((half * 2 - 0.2) / 0.17));
+      for (let i = 0; i <= lanes; i += 1) {
+        const off = -half + 0.1 + ((half * 2 - 0.2) * i) / lanes;
+        const bank = half - Math.abs(off);
+        d += beside(line, off, bank < 0.14 ? 0.3 : bank < 0.3 ? 0.9 : 1.7, 30 + i, own, false);
+      }
     }
     return d;
   });
 }
 
 /** Water as old maps print it: rings drawing in from its shore, an SVG
- *  path for each body (a stream alone has none). */
+ *  path for each body (streams have none). */
 export function rings(plan) {
   return bodies(plan).map(({ parts }) => {
-    const waters = parts.map((i) => plan.water[i]);
-    if (waters.length === 1 && waters[0].what !== 'pool') return '';
-    return depthLines(shoreOf(waters), RINGS).map((lines, i) => lines
+    const shores = lakeShore(parts.map((i) => plan.water[i]));
+    if (!shores.length) return '';
+    return depthLines(shores, RINGS).map((lines, i) => lines
       .map((line) => loop(along(line, 0.25, true).map((p) => wobble(p, 0.07, 1.6 + i * 0.13)))).join('')).join('');
+  });
+}
+
+const linesDown = remembered((waters) => {
+  const { streams } = parted(waters);
+  const lines = (s, off) => runsBeside(s, off).map((run) => `M${run.map(at).join('L')}`).join('');
+  return {
+    sides: streams.filter(({ w }) => (w.width ?? 1) > 0.75).flatMap((s) => [1, -1].map((side) => lines(s, (side * (s.w.width ?? 1)) / 4))).join(''),
+    middle: streams.map((s) => lines(s, 0)).join(''),
+  };
+});
+
+/** The lines down the streams of each body that has a shore of its own, SVG
+ *  paths: `sides`, a pair in the wider ones, and `middle`. */
+export function streamLines(plan) {
+  return bodies(plan).map(({ parts }) => {
+    if (parts.length === 1) return { sides: '', middle: '' };
+    const waters = parts.map((i) => plan.water[i]);
+    return linesDown(waters.map(textOf).join('|'), waters);
   });
 }
 

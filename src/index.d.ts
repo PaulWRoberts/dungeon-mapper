@@ -153,8 +153,8 @@ export interface PlanArt {
   mouths: string;
   caves: { d: string; what: Cave['what']; gaps: { x: number; y: number; r: number }[] }[];
   rocks: { d: string }[];
-  /** A body each: waters that overlap are one `pool`, its islands loops of their own (fill it `evenodd`). With `carved` walls a stream alone is outlined as a `pool` too. */
-  water: { d: string; what: 'pool' | 'stream'; width: number; inside: boolean; straight?: boolean; rim?: string }[];
+  /** A body each: waters that overlap are one `pool`, its islands loops of their own (fill it `evenodd`). With `carved` walls a stream alone is outlined as a `pool` too. `lakes` is the outline of what in a `pool` is a lake: '' for streams that only meet. */
+  water: { d: string; what: 'pool' | 'stream'; width: number; inside: boolean; lakes?: string; straight?: boolean; rim?: string }[];
   doors: (Door & { x: number; y: number; turn: number })[];
   stamps: Stamp[];
   /** The bits of `floor` that reach on into a cave or a round room. */

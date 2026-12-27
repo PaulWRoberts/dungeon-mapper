@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import { drawDungeonMap, planArt, STYLES } from '../src/index.js';
 import { Stroke } from '../src/drafting.js';
 import { area, boxAround, build, cellsIn, changes, dig, empty, even, fromShapes, inside, onFloor, toShapes, waterAt } from '../src/plan.js';
-import { bodies, depthLines, shoreOf } from '../src/water.js';
+import { parted } from '../src/rivers.js';
+import { rings, streamLines } from '../src/stipple.js';
+import { bodies, depthLines, lakeShore, shoreOf } from '../src/water.js';
 
 const circle = (x, y, r) => Array.from({ length: 41 }, (_, i) => [x + r * Math.cos((i * Math.PI) / 20), y + r * Math.sin((i * Math.PI) / 20)]);
 const pool = (x, y, r) => ({ what: 'pool', points: even(circle(x, y, r).slice(1)), width: 1 });
@@ -29,6 +31,42 @@ test('waters that overlap are one body with one shore', () => {
   near(area(shore), 2 * Math.PI * 9 - lens, 0.8);
   assert.ok(inside([7, 5], shore) && !inside([7, 1.9], shore));
   assert.deepEqual(planArt(plan).water.map((w) => w.what), ['pool', 'pool']);
+});
+
+test('streams that join stay streams, and only open water is a lake', () => {
+  const [long, across, onward] = [stream(1, [2, 10], [20, 10]), stream(1, [10, 4], [10, 16]), stream(1, [20, 10], [26, 14])];
+  const plan = map(long, across, onward);
+  assert.deepEqual([bodies(plan).length, lakeShore(plan.water), rings(plan)], [1, [], ['']]);
+  assert.ok(streamLines(plan)[0].middle.length > 0);
+  assert.equal(planArt(plan).water[0].lakes, '');
+  // even two that meet at a sharp angle, or lie side by side
+  assert.deepEqual(lakeShore([long, stream(1, [2, 11.5], [20, 10])]), []);
+  assert.deepEqual(lakeShore([long, stream(1, [2, 10.9], [20, 10.9])]), []);
+  // streams rubbed over a wide patch are one, and the arm that leaves it is not
+  const patch = [0, 0.8, 1.6, 2.4, 3.2].map((y) => stream(1, [2, 3 + y], [10, 3 + y]));
+  const { lakes, still, streams } = parted([...patch, stream(1, [9, 5], [18, 5])]);
+  assert.equal(lakes.length, 1);
+  assert.ok(still([6, 4.6]) && !still([14, 5]) && streams.at(-1).own([14, 5]) && !streams.at(-1).own([9.2, 5]));
+  assert.deepEqual(streams.flatMap((s) => s.ends.map((e) => e.at)), [[18, 5]]);
+});
+
+test('a stream runs up to a lake, and one that ends on another stops at it', () => {
+  const lake = pool(5, 5, 3);
+  const joined = [lake, stream(1, [5, 5], [16, 5])];
+  assert.ok(Math.abs(area(lakeShore(joined)[0]) - area(lake.points)) < 0.8);
+  const { streams } = parted(joined);
+  assert.ok(!streams[0].own([6, 5]) && streams[0].own([12, 5]));
+  const [main, side] = parted([stream(1, [2, 10], [20, 10]), stream(1, [10, 4], [10, 10])]).streams;
+  assert.ok(main.own([10, 10]) && !side.own([10, 10]) && side.own([10, 7]));
+  assert.deepEqual([main.ends.length, side.ends.length], [2, 1]);
+});
+
+test('a line drawn from stream to stream joins them, however it bends', () => {
+  const bend = [[5, 5], [8, 6], [10, 9], [8, 12], [5, 8]];
+  assert.equal(names(draw(room(), 'water', bend))[0], 'Pool');
+  const found = draw(room(stream(1, [2, 5], [6, 5]), stream(1, [2, 8], [6, 8])), 'water', bend);
+  assert.match(names(found)[0], /^Stream/);
+  assert.ok(names(found).includes('Pool'));
 });
 
 test('a ring of water leaves an island', () => {
