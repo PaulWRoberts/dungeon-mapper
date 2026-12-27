@@ -17,7 +17,7 @@ import { onFloor } from './plan.js';
 import { debris, handGrid, hatching, planArt } from './planart.js';
 import { levelTransform, printedParts, stampParts, stampShade, stampTitle, stampTransform } from './stamps.js';
 import { shallows } from './shallows.js';
-import { bricks, contours, rings, ripples, stipple } from './stipple.js';
+import { bricks, contours, rings, ripples, streamLines, stipple } from './stipple.js';
 import { styleOf } from './styles.js';
 import { el, escape } from './svg.js';
 
@@ -216,6 +216,8 @@ export function drawLayers(given, { style: wanted, id: name = 'map', paper = PAG
   const swirls = carved ? currents(plan, kept) : null;
   const flow = hand && !carved ? ripples(plan) : null;
   const ringed = printed ? rings(plan) : null;
+  // the lines down streams that join, for the styles that draw one with dashes
+  const courses = swirls || flow || inked ? null : streamLines(plan);
   waters.forEach((w, i) => {
     // the shore, then broken lines following it in, as printed maps draw water
     const { d } = w;
@@ -252,11 +254,16 @@ export function drawLayers(given, { style: wanted, id: name = 'map', paper = PAG
       // its squares are counted like the cave's, so the same dashes run on over it
       if (w.what === 'pool' && floorGrid === 'hand') parts.push(el('rect', { ...ALL, fill: url('wet-grid'), opacity: 0.6, 'clip-path': url(`pool-${i}`), 'data-part': 'wet-grid' }));
       parts.push(el('path', { d: inked[i].lines, stroke: waterInk, 'stroke-width': 1, 'stroke-linecap': 'round', 'data-part': 'shallows' }));
-    } else if (ringed && w.what === 'pool') {
-      parts.push(path({ fill: water, ...shore }), el('path', { d: ringed[i], stroke: ink, 'stroke-width': 1 }));
     } else if (w.what === 'pool') {
-      parts.push(path({ fill: water, ...shore }), el('g', { 'clip-path': url(`pool-${i}`) },
-        path({ stroke: ink, 'stroke-width': 13, 'stroke-dasharray': '16 7 5 9', opacity: 0.8 }), path({ stroke: water, 'stroke-width': 11.4 }), path(shore)));
+      parts.push(path({ fill: water, ...shore }));
+      if (ringed) parts.push(el('path', { d: ringed[i], stroke: ink, 'stroke-width': 1 }));
+      else if (w.lakes) {
+        parts.push(el('g', { 'clip-path': url(`pool-${i}`) },
+          el('path', { d: w.lakes, stroke: ink, 'stroke-width': 13, 'stroke-dasharray': '16 7 5 9', opacity: 0.8 }), el('path', { d: w.lakes, stroke: water, 'stroke-width': 11.4 }), path(shore)));
+      }
+      const { sides, middle } = courses[i];
+      if (sides) parts.push(el('path', { d: sides, stroke: ink, 'stroke-width': 0.75, 'stroke-dasharray': '17 9 6 12', opacity: 0.8 }));
+      if (middle) parts.push(el('path', { d: middle, stroke: ink, 'stroke-width': 0.8, 'stroke-dasharray': '9 13 4 8', opacity: 0.8 }));
     } else {
       parts.push(path({ d: w.rim ?? d, stroke: ink, 'stroke-width': w.width + 1.3, 'stroke-linecap': cap }), path({ stroke: water, 'stroke-width': w.width - 1.3, 'stroke-linecap': cap }));
       if (w.width > UNIT * 0.75) {

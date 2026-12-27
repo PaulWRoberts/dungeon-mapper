@@ -13,7 +13,7 @@ import { along, dist, edges, isDoor, key, middle, onFloor, parseEdge, sides, str
 import { boxed, inOutline } from './boxes.js';
 import { recall } from './memory.js';
 import { floorBeside, onPiece, partEdges, shore } from './slants.js';
-import { bodies, isSquare, shoreOf } from './water.js';
+import { bodies, isSquare, lakeShore, shoreOf } from './water.js';
 
 const U = UNIT;
 const n1 = (v) => Math.round(v * 10) / 10;
@@ -122,7 +122,7 @@ function runs(s) {
  * edge looks out on), `caves` ([{d, what, gaps: [{x, y, r}]}], rock columns
  * apart in `rocks`), `joins` (the bits of `floor` that reach a cave), `water` ([{d, what, width, inside}], a body each: waters
  * that overlap are one `pool`, any island in it a loop of its own to fill
- * `evenodd`, and with `carved` walls a stream alone is one too, for its shore;
+ * `evenodd`, and `lakes` the outline of what in it is a lake, '' for streams that only meet, and with `carved` walls a stream alone is one too, for its shore;
  * a straight channel's with `rim`, its shore's longer line), `doors` and
  * `stamps` (as stamps.js draws them, x and y in units). `hand` is a
  * style's `walls` (`pen` takes them `ruled`, and strays from them itself, in
@@ -230,7 +230,8 @@ export function planArt(given, walls = 'ruled') {
     const [w] = waters;
     // a carved style shades every shore, so a stream alone has an outline too
     if (waters.length > 1 || w.what === 'pool' || (walls === 'carved' && !w.straight)) {
-      return { what: 'pool', width: (w.what === 'pool' ? 2 : Math.max(...waters.map((o) => o.width ?? 1))) * U, inside, d: shoreOf(waters).map((points) => (isSquare(points) ? loop(points, true) : hand ? handLoop(points, true) : loop(points))).join('') };
+      const outline = (shores) => shores.map((points) => (isSquare(points) ? loop(points, true) : hand ? handLoop(points, true) : loop(points))).join('');
+      return { what: 'pool', width: (w.what === 'pool' ? 2 : Math.max(...waters.map((o) => o.width ?? 1))) * U, inside, d: outline(shoreOf(waters)), lakes: outline(lakeShore(waters)) };
     }
     return { what: 'stream', width: (w.width ?? 1) * U, inside,
       d: smoothPath((hand ? along(soften(w.points), 0.3).map((p) => wobble(p, 0.05)) : w.points).map((p) => p.map((v) => n1(v * U)))),

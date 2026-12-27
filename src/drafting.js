@@ -803,7 +803,9 @@ export class Stroke {
     for (let i = 1; i < trail.length; i += 1) length += dist(trail[i], trail[i - 1]);
     if (length < 0.7) return null;
     const box = boxAround([trail[0], [0, 1].map((i) => Math.max(BOX[i], Math.min(BOX[i + 2], this.at[i])))]);
-    const loop = trail.length > 3 && area(trail) > 0.6 && dist(trail[0], trail.at(-1)) < Math.max(0.9, length * 0.3);
+    // from stream to stream it joins them, however far it bends between
+    const joins = [trail[0], trail.at(-1)].every((p) => plan.water[waterAt(plan, p)]?.what === 'stream');
+    const loop = trail.length > 3 && area(trail) > 0.6 && dist(trail[0], trail.at(-1)) < Math.max(0.9, joins ? 0 : length * 0.3);
     const list = this.#waterOptions({ what: loop ? 'pool' : 'stream', points: even(trail, loop), width: 1 });
     // a lake's own choices end with what was drawn by hand
     const drawn = { ...list[0], name: loop ? 'Pool' : 'Stream', more: () => offer(plan, list) };

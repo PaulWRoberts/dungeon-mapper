@@ -15,8 +15,10 @@ import { inOutline } from './boxes.js';
 import { UNIT } from './geometry.js';
 import { boxAround, dist, inside, key, onFloor } from './plan.js';
 import { noise, scatter } from './planart.js';
+import { parted, runsBeside } from './rivers.js';
 import { PALETTE, stampParts, stampTitle } from './stamps.js';
 import { el, escape } from './svg.js';
+import { bodies } from './water.js';
 
 const U = UNIT;
 const SWAY = 2.2;                                // units a line drifts from true,
@@ -338,34 +340,42 @@ export function penned(plan, art, style, { keep }) {
   };
 
   // ── water: its banks, and a few waves ──
-  art.water.forEach((w) => {
-    const d = keep('pen-water', `${w.what} ${w.width} ${w.inside} ${w.d}`, boxOf(flatten(w.d).flatMap((l) => l.points), w.width / U), () => {
+  const found = bodies(plan);
+  art.water.forEach((w, n) => {
+    const waters = (found[n]?.parts ?? []).map((i) => plan.water[i]);
+    const d = keep('pen-water', `${w.what} ${w.width} ${w.inside} ${w.d} ${waters.length > 1 ? waters.map((o) => `${o.what} ${o.width} ${o.points}`) : ''}`, boxOf(flatten(w.d).flatMap((l) => l.points), w.width / U), () => {
       const lines = flatten(w.d);
       const all = boxAround(lines.flatMap((l) => l.points)).map((v, i) => (i < 2 ? v - w.width : v + w.width));
       const dry = clear([[all[0], all[1]], [all[2], all[3]]]);
       const shown = (p) => dry(p) && (w.inside ? onFloor(plan, squares(p)) : !rocks.some((c) => inOutline(squares(p), c)));
       let made = '';
       const draw = (points, by) => { for (const r of kept(points, shown)) made += ink(r.points, width * by); };
+      const shift = (line, off) => line.map((p, i) => {
+        const [a, b] = [line[Math.max(0, i - 2)], line[Math.min(line.length - 1, i + 2)]];
+        const l = dist(a, b) || 1;
+        const o = off(i);
+        return [p[0] + ((b[1] - a[1]) / l) * o, p[1] - ((b[0] - a[0]) / l) * o];
+      });
+      /** Broken waves down a stream, `off` from a line, to one `side` of its middle. */
+      const waves = (line, off, side) => {
+        const wave = (p) => noise(p[0] * 0.07 + side * 9, p[1] * 0.07, 31) > 0.42;
+        for (const r of kept(shift(line, (i) => off + Math.sin(i * 0.8) * 0.9), (p) => wave(p) && shown(p))) if (lengthOf(r.points) > 9) made += ink(r.points, width * 0.6);
+      };
       if (w.what === 'pool') {
-        for (const l of lines) for (const r of strokesOf(l)) draw(spaced(r, 2.4), 0.85);
-        const wet = (p) => lines.reduce((odd, l) => odd !== inside(p, l.points), false);
+        const { still, streams } = parted(waters);
+        // a stream's end is left open, as it is when it stands alone
+        const banks = (p) => { const [x, y] = squares(p); return shown(p) && !streams.some((s) => s.ends.some(({ at, way }) => dist([x, y], at) < (s.w.width ?? 1) / 2 + 0.15 && (x - at[0]) * way[0] + (y - at[1]) * way[1] > -0.03)); };
+        for (const l of lines) for (const r of strokesOf(l)) for (const b of kept(spaced(r, 2.4), banks)) made += ink(b.points, width * 0.85);
+        for (const s of streams) for (const side of [0.2, -0.2]) for (const run of runsBeside(s, (s.w.width ?? 1) * side)) waves(spaced(run.map(([x, y]) => [x * U, y * U]), 2), 0, side);
+        const wet = (p) => lines.reduce((odd, l) => odd !== inside(p, l.points), false) && (!streams.length || still(squares(p)));
         const deep = (p) => shown(p) && wet(p) && noise(p[0] * 0.05, p[1] * 0.2, 32) > 0.38 && [[3, 0], [-3, 0], [0, 3], [0, -3]].every(([a, b]) => wet([p[0] + a, p[1] + b]));
         for (const r of ruled(all, deep, { angle: 0, gap: 7.5, wave: 1.1, salt: 105 })) made += ink(r, width * 0.6);
         return made;
       }
       const [{ points }] = lines;
       const middle = spaced(points, 2);
-      const beside = (off) => middle.map((p, i) => {
-        const [a, b] = [middle[Math.max(0, i - 2)], middle[Math.min(middle.length - 1, i + 2)]];
-        const l = dist(a, b) || 1;
-        const o = off(i);
-        return [p[0] + ((b[1] - a[1]) / l) * o, p[1] - ((b[0] - a[0]) / l) * o];
-      });
-      for (const side of [1, -1]) draw(beside(() => (side * w.width) / 2), 0.85);
-      for (const side of [0.2, -0.2]) {
-        const wave = (p) => noise(p[0] * 0.07 + side * 9, p[1] * 0.07, 31) > 0.42;
-        for (const r of kept(beside((i) => w.width * side + Math.sin(i * 0.8) * 0.9), (p) => wave(p) && shown(p))) if (lengthOf(r.points) > 9) made += ink(r.points, width * 0.6);
-      }
+      for (const side of [1, -1]) draw(shift(middle, () => (side * w.width) / 2), 0.85);
+      for (const side of [0.2, -0.2]) waves(middle, w.width * side, side);
       return made;
     });
     out.push(el('g', { 'data-water': w.what, 'data-part': 'water' }, el('path', { d })));

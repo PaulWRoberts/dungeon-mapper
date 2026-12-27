@@ -14,7 +14,7 @@ const MOST = 200000;                             // points in a grid: a huge lak
 const KEPT = 40;                                 // answers remembered
 
 /** Remembers the last few answers of `make`, by a text that says what was asked. */
-function remembered(make) {
+export function remembered(make) {
   const last = new Map();
   return (text, ...given) => {
     const answer = last.has(text) ? last.get(text) : make(...given);
@@ -28,7 +28,8 @@ function remembered(make) {
 // ── which waters are one ──────────────────────────────────────────────────
 
 const half = (w) => (w.what === 'pool' ? 0 : (w.width ?? 1) / 2);
-const reach = (w) => { const [x0, y0, x1, y1] = boxAround(w.points); const r = half(w); return [x0 - r, y0 - r, x1 + r, y1 + r]; };
+/** The box a water reaches over, its width and all. */
+export const reach = (w) => { const [x0, y0, x1, y1] = boxAround(w.points); const r = half(w); return [x0 - r, y0 - r, x1 + r, y1 + r]; };
 
 /** Whether two waters overlap. `line` is each one's points, close together. */
 function touch(a, b) {
@@ -64,7 +65,8 @@ const grouped = remembered((water, inside) => {
   return out;
 });
 
-const textOf = (w) => `${w.what}${w.width ?? 1}${w.straight ? 's' : ''}:${w.points}`;
+/** All that says how a water is drawn. */
+export const textOf = (w) => `${w.what}${w.width ?? 1}${w.straight ? 's' : ''}:${w.points}`;
 
 /** The bodies of water on a plan: [{parts, inside}], `parts` the indexes in
  *  `plan.water` of those that run together, `inside` whether it lies on a floor. */
@@ -188,9 +190,8 @@ export function isSquare(points) {
 
 const boxOf = (list) => list.reduce((a, b) => [Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[2], b[2]), Math.max(a[3], b[3])]);
 
-const joinedShore = remembered((waters) => {
-  const g = gridOver(boxOf(waters.map(reach)));
-  const most = g.step * 2;
+/** How far inside some waters each of a grid's points is, up to `most`; less than nothing outside. */
+function depthIn(g, waters, most) {
   const deep = new Float32Array(g.wide * g.high).fill(-most);
   for (const w of waters) {
     const r = half(w);
@@ -208,9 +209,18 @@ const joinedShore = remembered((waters) => {
       if (d > deep[at]) deep[at] = d;
     });
   }
+  return deep;
+}
+
+/** The outlines of a grid's water. A gap too small to stand on is no island. */
+function shores(g, deep) {
   const loops = trace(g, deep, 0).map(settle);
-  // a gap too small to stand on is no island
   return loops.filter((l) => area(l) > 0.5 || !loops.some((o) => o !== l && inside(l[0], o)));
+}
+
+const joinedShore = remembered((waters) => {
+  const g = gridOver(boxOf(waters.map(reach)));
+  return shores(g, depthIn(g, waters, g.step * 2));
 });
 
 /** The shoreline round waters that run together: its outer edge, and one
@@ -218,6 +228,41 @@ const joinedShore = remembered((waters) => {
 export function shoreOf(waters) {
   if (waters.length === 1 && waters[0].what === 'pool') return [waters[0].points];
   return joinedShore(waters.map(textOf).join('|'), waters);
+}
+
+// Streams side by side are open water once it is this many times as wide as the
+// widest of them, and at least so many squares: two that meet never are.
+const OPEN = 2.1;
+const LEAST = 2.4;
+
+const joinedLakes = remembered((waters) => {
+  const pools = waters.filter((w) => w.what === 'pool');
+  const streams = waters.filter((w) => w.what !== 'pool');
+  const g = gridOver(boxOf(waters.map(reach)));
+  const most = g.step * 2;
+  const lake = depthIn(g, pools, most);
+  // open water is wherever a disc this big fits
+  const disc = Math.max(LEAST / 2, OPEN * Math.max(...streams.map(half)));
+  const loops = joinedShore(waters.map(textOf).join('|'), waters);
+  const far = new Float32Array(g.wide * g.high).fill(disc + most);
+  for (const loop of loops) measure(g, far, loop, true, disc + most);
+  const on = flood(g, loops);
+  for (let i = 0; i < far.length; i += 1) if (!on[i]) far[i] = -far[i];
+  const hearts = trace(g, far, disc);
+  if (hearts.length) {
+    const from = new Float32Array(g.wide * g.high).fill(disc + most);
+    for (const heart of hearts) measure(g, from, heart, true, disc + most);
+    for (let i = 0; i < far.length; i += 1) lake[i] = Math.max(lake[i], Math.min(far[i], far[i] > disc ? most : disc - from[i], most));
+  }
+  return shores(g, lake);
+});
+
+/** The outlines of what is a lake in waters that run together: their pools,
+ *  and wherever their streams make open water. Streams that only meet or
+ *  cross have none. */
+export function lakeShore(waters) {
+  if (waters.every((w) => w.what === 'pool')) return shoreOf(waters);
+  return waters.length > 1 ? joinedLakes(waters.map(textOf).join('|'), waters) : [];
 }
 
 /** How far each point is from the nearest shore: `at(point)` in squares, less
